@@ -1,8 +1,12 @@
 # Aanpassingen in de poortlogica
 
-Onderstaande dngen werden gevonden in de code van de gate
+Onderstaande dingen werden gevonden in de code van de gate.
+
+Status (2026-11-30): punten 1 t/m 5 zijn doorgevoerd in de firmware (build ok, nog niet op de poort getest).
 
 ## 1. Coil 9 (autoclose) doet niets
+
+**Doorgevoerd.**
 
 `pollAutoClose()` zet elke while loop de state van de autoclose-schakelaar in `autoClose`.
 Een waaarde die voor autoclose gezet wordt via modbus wordt daardoor direct overschreden
@@ -30,6 +34,8 @@ case GateCommand::ToggleAutoClose:
 
 ## 2. Modbus Open tijdens sluiten wordt genegeerd
 
+**Doorgevoerd.**
+
 `stateClosing()` kijkt alleen naar de echte knop. De poort sluit volledig en gaat
 daarna vanzelf weer open als we dit willen aansturen met modbus. Dit is doordat de waarde latchedOpen niet gecheckt wordt by stateClosing.
 Deze moet dus toegeovegd worden om dat op te lossen
@@ -45,6 +51,8 @@ if (commands.latchedOsc || commands.openPressed || commands.latchedOpen || lscAc
 
 ## 3. Modbus Close tijdens openen wordt genegeerd
 
+**Doorgevoerd.**
+
 Zelfde probleem in `stateOpening()`: de poort opent volledig en sluit daarna vanzelf. Dezelfde aanpassing is dus hier ook nodig.
 
 `src/gate_controller.cpp`, regel 490:
@@ -57,6 +65,8 @@ if (commands.latchedOsc || commands.closePressed || commands.latchedClose || lso
 ```
 
 ## 4. Modbus Pedestrian tijdens bewegen wordt genegeerd
+
+**Doorgevoerd.**
 
 Zelfde probleem: de poort rijdt tot het einde en gaat daarna vanzelf naar de
 Pedestrian waarde. 
@@ -112,6 +122,9 @@ if (commands.pedestrianPressed || commands.latchedPedestrian) {
 ```
 
 ## 5. Richting van pin 37 omgekeerd
+
+**Doorgevoerd.** Enkel de getoonde richting (register 21, CLI) verandert. De teller telt hetzelfde,
+en de backtrack leest pin 37 zelf en gebruikt de vlag niet. Op de poort nakijken of register 21 nu klopt.
 
 De pulsteller en de backtrack lezen pin 37 hoog = openen. De vlag `actualDirectionOpening` leest laag = openen. Daardoor tonen Modbus
 register 21 en de CLI `dir` de verkeerde richting. Dit is enkel een vermoeden. Kan dit nog eens bekeken worden? 

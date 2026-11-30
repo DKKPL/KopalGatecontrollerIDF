@@ -158,7 +158,7 @@ void GateController::normalOperation()
         if (io.hasFeedbackDirection()) {
             const bool directionHigh = io.isHigh(Input::FeedbackDirection);
             if (directionHigh != lastDirectionHigh) {
-                actualDirectionOpening = !directionHigh;   // C#: (value == PinValue.Low)
+                actualDirectionOpening = directionHigh;   // high = opening, same as backtrack (C# read low = opening)
                 lastDirectionHigh = directionHigh;
             }
         }
@@ -270,9 +270,10 @@ void GateController::stateClosing()
     }
 
     // 2. Stop/limit transition: exit immediately if triggered
-    if (commands.latchedOsc || commands.openPressed || lscActivated) {
+    if (commands.latchedOsc || commands.openPressed || commands.latchedOpen || lscActivated) {
         ESP_LOGI(TAG, "Stop/limit triggered");
         commands.openPressed = false;
+        commands.latchedOpen = false;
         commands.latchedOsc = false;
         if (lscActivated) {
             position = 0;
@@ -307,18 +308,20 @@ void GateController::stateClosing()
     setMotorSpeed();
 
     // 5. Pedestrian mode handling
-    if (commands.pedestrianPressed) {
+    if (commands.pedestrianPressed || commands.latchedPedestrian) {
         switch (checkPedestrianDirection()) {
         case 1:    // close gate to pedestrian
             pedestrianMode = true;
             commands.pedestrianPressed = false;
+            commands.latchedPedestrian = false;
             setMainLoopStep(MainLoopStep::Closing, "Pedestrian mode closing");
             break;
         case 0:    // close gate completely
             commands.pedestrianPressed = false;
+            commands.latchedPedestrian = false;
             setMainLoopStep(MainLoopStep::ClosingNormalStop, "Pedestrian mode closing complete");
             break;
-        case -1:   // open gate to pedestrian (pedestrianPressed stays set, as in C#)
+        case -1:   // open gate to pedestrian (both flags stay set, stateClosingNormalStop() uses them)
             pedestrianMode = true;
             setMainLoopStep(MainLoopStep::ClosingNormalStop, "Pedestrian mode opening");
             break;
@@ -492,9 +495,10 @@ void GateController::stateOpening()
     }
 
     // 2. Stop/limit transition: exit immediately if triggered
-    if (commands.latchedOsc || commands.closePressed || lsoActivated) {
+    if (commands.latchedOsc || commands.closePressed || commands.latchedClose || lsoActivated) {
         ESP_LOGI(TAG, "Stop/limit triggered");
         commands.closePressed = false;
+        commands.latchedClose = false;
         commands.latchedOsc = false;
         pedestrianMode = false;
         setMainLoopStep(MainLoopStep::OpeningNormalStop, "Stop/limit triggered during opening");
@@ -525,20 +529,23 @@ void GateController::stateOpening()
     setMotorSpeed();
 
     // 5. Pedestrian mode handling
-    if (commands.pedestrianPressed) {
+    if (commands.pedestrianPressed || commands.latchedPedestrian) {
         switch (checkPedestrianDirection()) {
         case 1:    // close gate to pedestrian
             pedestrianMode = true;
             commands.pedestrianPressed = false;
+            commands.latchedPedestrian = false;
             setMainLoopStep(MainLoopStep::OpeningNormalStop, "Pedestrian mode closing");
             break;
         case 0:    // close gate completely
             commands.pedestrianPressed = false;
+            commands.latchedPedestrian = false;
             setMainLoopStep(MainLoopStep::OpeningNormalStop, "Pedestrian mode closing complete");
             break;
         case -1:   // open gate to pedestrian
             pedestrianMode = true;
             commands.pedestrianPressed = false;
+            commands.latchedPedestrian = false;
             setMainLoopStep(MainLoopStep::Opening, "Pedestrian mode opening");
             break;
         }
@@ -1027,7 +1034,7 @@ int GateController::updatePositionAndRpm(bool updateRpm, bool updatePosition)
         } else {
             // Single pulse: direction comes from the feedback pin.
             const bool effectiveDirection = actualDirectionOpening ^ adv.getInvertEncoderCount();
-            if (!effectiveDirection) {
+            if (effectiveDirection) {   // flag flipped with the pin read above, so counting is unchanged
                 position += actualCount;
             } else {
                 position -= actualCount;

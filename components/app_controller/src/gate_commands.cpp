@@ -48,10 +48,10 @@ void GateCommands::pollPedestrian()
     lastPedestrianHigh = high;
 }
 
-// Active low.
+// Active low. Modbus (coil 9) can turn auto-close on as well.
 bool GateCommands::pollAutoClose()
 {
-    return autoClose = !io.isHigh(Input::AutoClose);
+    return autoClose = !io.isHigh(Input::AutoClose) || remoteAutoClose;
 }
 
 void GateCommands::applyCommand(GateCommand cmd)
@@ -70,7 +70,8 @@ void GateCommands::applyCommand(GateCommand cmd)
         latchedOsc = true;
         break;
     case GateCommand::ToggleAutoClose:
-        autoClose = !autoClose;
+        remoteAutoClose = !remoteAutoClose;
+        autoClose = !io.isHigh(Input::AutoClose) || remoteAutoClose;
         break;
     case GateCommand::ApplySettings:
         break;   // handled by GateController::drainCommands
