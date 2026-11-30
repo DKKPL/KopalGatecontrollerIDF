@@ -5,6 +5,7 @@
 #include "config/teach_settings.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "event/event.h"
 #include "hal_counter/hal_counter.h"
 #include "hal_io/hal_io.h"
 #include "hal_motor/hal_motor.h"
@@ -26,6 +27,7 @@ extern "C" void app_main(void)
     static PublicSettings pub;
     static AdvancedSettings adv;
     static TeachSettings teach;
+    static Events events;
     static Io io;
     static Motor motor(adv);
     static Counter counter;
@@ -42,7 +44,8 @@ extern "C" void app_main(void)
     storage.loadAll(pub, adv, teach);
 
     logFreeMemory("before SetDefaultGPIOStateCode");
-    io.begin(adv.getUseQuadratureEncoder());
+    events.begin();
+    io.begin(adv.getUseQuadratureEncoder(), events);
     motor.begin();
     logFreeMemory("after SetDefaultGPIOStateCode");
 

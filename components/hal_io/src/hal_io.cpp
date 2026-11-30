@@ -3,6 +3,8 @@
 #include "board/pins.h"
 #include "driver/gpio.h"
 #include "esp_err.h"
+#include "esp_timer.h"
+#include "event/event.h"
 
 // Open one pin as input, with or without the internal pull-up.
 static void openInput(gpio_num_t pin, bool pullUp)
@@ -64,7 +66,58 @@ static gpio_num_t outputPin(Output output)
     return GPIO_NUM_NC;
 }
 
-void Io::begin(bool useQuadratureEncoder)
+// A gate input. When its pin has settled at a new level: set the latch, set the event.
+struct Trigger {
+    Input input;
+    bool activeLow;      // pressed / reached / triggered = low
+    uint8_t settleMs;    // wait this long after an edge before reading the pin
+    Latch latch;
+    Event onActive;      // pressed / reached / triggered
+    Event onInactive;    // released / left / clear; Event::None = nothing
+    esp_timer_handle_t timer = nullptr;   // settle timer, made in Io::begin()
+};
+
+static Trigger triggers[] = {
+    {Input::Lsc,         false, 5,  Latch::Lsc,             Event::LscChanged,             Event::LscChanged},
+    {Input::Lso,         false, 5,  Latch::Lso,             Event::LsoChanged,             Event::LsoChanged},
+    {Input::Photocell,   false, 5,  Latch::Photocell,       Event::PhotocellChanged,       Event::PhotocellChanged},
+    {Input::SafetyEdge,  true,  5,  Latch::SafetyEdge,      Event::SafetyEdgeChanged,      Event::SafetyEdgeChanged},
+    {Input::TorqueLimit, false, 5,  Latch::TorqueLimit,     Event::TorqueLimitChanged,     Event::TorqueLimitChanged},
+    {Input::Osc,         true,  40, Latch::OscHeld,         Event::Osc,                    Event::None},
+    {Input::Close,       true,  40, Latch::CloseHeld,       Event::Close,                  Event::None},
+    {Input::Open,        true,  40, Latch::OpenHeld,        Event::Open,                   Event::OpenReleased},
+    {Input::Pedestrian,  true,  40, Latch::PedestrianHeld,  Event::Pedestrian,             Event::PedestrianReleased},
+    {Input::AutoClose,   true,  40, Latch::AutoCloseSwitch, Event::AutoCloseSwitchChanged, Event::AutoCloseSwitchChanged},
+};
+
+static Events* gateEvents = nullptr;   // set by Io::begin()
+
+static bool isActive(const Trigger& t)
+{
+    return (gpio_get_level(inputPin(t.input)) == 0) == t.activeLow;
+}
+
+// Interrupt: ignore the bouncing, read the pin once it has settled.
+static void onEdge(void* arg)
+{
+    Trigger& t = *static_cast<Trigger*>(arg);
+    gpio_intr_disable(inputPin(t.input));
+    esp_timer_start_once(t.timer, t.settleMs * 1000);
+}
+
+// Pin settled: if it changed, set the latch and the event.
+static void onSettled(void* arg)
+{
+    Trigger& t = *static_cast<Trigger*>(arg);
+    gpio_intr_enable(inputPin(t.input));
+    const bool active = isActive(t);
+    if (active != gateEvents->isLatched(t.latch)) {
+        gateEvents->setLatch(t.latch, active);
+        gateEvents->set(active ? t.onActive : t.onInactive);
+    }
+}
+
+void Io::begin(bool useQuadratureEncoder, Events& events)
 {
     // Controller inputs. The C# set debounce times (ms) here, which only affected
     // ValueChanged events: LSC/LSO 5, photocell/safety edge 20, OSC/close/open 40.
@@ -99,6 +152,21 @@ void Io::begin(bool useQuadratureEncoder)
     // which switched Wi-Fi off and rebooted the device mid-session.
     openInput(pins::kWifi, true);
     openInput(pins::kReset, false);
+
+    // Gate inputs: latch as they are now, then an interrupt on every edge.
+    gateEvents = &events;
+    gpio_install_isr_service(0);
+    for (Trigger& t : triggers) {
+        events.setLatch(t.latch, isActive(t));
+        esp_timer_create_args_t timer = {};
+        timer.callback = &onSettled;
+        timer.arg = &t;
+        ESP_ERROR_CHECK(esp_timer_create(&timer, &t.timer));
+        const gpio_num_t pin = inputPin(t.input);
+        gpio_set_intr_type(pin, GPIO_INTR_ANYEDGE);
+        ESP_ERROR_CHECK(gpio_isr_handler_add(pin, &onEdge, &t));
+        gpio_intr_enable(pin);
+    }
 }
 
 bool Io::isHigh(Input input) const

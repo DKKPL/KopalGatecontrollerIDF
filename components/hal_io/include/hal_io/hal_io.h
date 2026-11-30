@@ -3,6 +3,8 @@
 
 #include <cstdint>
 
+class Events;
+
 /**
  * @brief A digital input of the controller board.
  */
@@ -41,9 +43,10 @@ class Io {
 public:
     /**
      * @brief Open every input and output pin; outputs start low (was SetDefaultGPIOStateCode).
+     *        The gate inputs then set their latch and event in events (call events.begin() first).
      * @param useQuadratureEncoder true: the direction feedback pin belongs to the encoder and stays closed
      */
-    void begin(bool useQuadratureEncoder);
+    void begin(bool useQuadratureEncoder, Events& events);
 
     /**
      * @brief Read an input now (was _XxxPinIn.Read() == PinValue.High).
