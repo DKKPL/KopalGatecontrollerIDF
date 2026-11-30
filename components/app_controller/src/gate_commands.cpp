@@ -71,7 +71,7 @@ void GateCommands::applyCommand(GateCommand cmd)
         break;
     case GateCommand::ToggleAutoClose:
         remoteAutoClose = !remoteAutoClose;
-        autoClose = !io.isHigh(Input::AutoClose) || remoteAutoClose;
+        autoClose = events.isLatched(Latch::AutoCloseSwitch) || remoteAutoClose;
         break;
     case GateCommand::ApplySettings:
         break;   // handled by GateController::drainCommands

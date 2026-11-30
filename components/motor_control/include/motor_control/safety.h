@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 
+class Events;
 class Io;
 class Motor;
 class AdvancedSettings;
@@ -26,9 +27,9 @@ enum class Interrupted : uint8_t {
 class SafetyMonitor {
 public:
     /**
-     * @brief io: where the inputs are read. adv: settings (safety-edge wait time).
+     * @brief events: the safety latches (set by Io). adv: settings (safety-edge wait time).
      */
-    SafetyMonitor(const Io& io, const AdvancedSettings& adv);
+    SafetyMonitor(const Events& events, const AdvancedSettings& adv);
 
     /**
      * @brief True when the gate may close: photocell and torque limit are clear (was SF_C).
@@ -84,7 +85,7 @@ private:
      */
     void stopEdgeClearTimer();
 
-    const Io& io;
+    const Events& events;
     const AdvancedSettings& adv;
     bool safetyEdgeTriggered = false;
     bool photocellTriggered = false;

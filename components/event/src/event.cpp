@@ -36,13 +36,14 @@ bool Events::clear(Event event)
     return (xEventGroupClearBits(group, b) & b) != 0;   // returns the bits before clearing
 }
 
-uint32_t Events::wait(uint32_t mask, uint32_t timeoutMs)
+uint32_t Events::wait(uint32_t mask, uint32_t timeoutMs, bool clear)
 {
     if (group == nullptr) {
         return 0;
     }
     const TickType_t ticks = timeoutMs == kWaitForever ? portMAX_DELAY : pdMS_TO_TICKS(timeoutMs);
-    return xEventGroupWaitBits(group, mask, pdFALSE, pdFALSE, ticks) & mask;   // pdFALSE: leave them set
+    // pdFALSE (4th): any one of the bits is enough.
+    return xEventGroupWaitBits(group, mask, clear ? pdTRUE : pdFALSE, pdFALSE, ticks) & mask;
 }
 
 uint32_t Events::bit(Event event)

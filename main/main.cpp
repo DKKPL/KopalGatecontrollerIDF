@@ -31,7 +31,7 @@ extern "C" void app_main(void)
     static Io io;
     static Motor motor(adv);
     static Counter counter;
-    static GateController gate(io, motor, counter, pub, adv, teach, storage);
+    static GateController gate(io, events, motor, counter, pub, adv, teach, storage);
     static ModbusSlave modbus(gate, io, events, pub, adv, storage);
     static WebServer web(pub, adv, teach, storage, gate, WifiManager::kIp);
     static WifiManager wifi(io, pub);

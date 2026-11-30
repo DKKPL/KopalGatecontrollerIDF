@@ -7,6 +7,7 @@
 #include "config/public_settings.h"
 #include "config/teach_settings.h"
 #include "esp_log.h"
+#include "event/event.h"
 #include "hal_counter/hal_counter.h"
 #include "hal_io/hal_io.h"
 #include "hal_motor/hal_motor.h"
@@ -285,7 +286,7 @@ void GateController::stateClosing()
     }
 
     // 3. Normal closing operation
-    if (completeOpen && !io.isHigh(Input::Lso)) {
+    if (completeOpen && !events.isLatched(Latch::Lso)) {
         completeOpen = false;
         lsoActivated = false;
         teach.setPosA(teach.getPosO());
@@ -506,7 +507,7 @@ void GateController::stateOpening()
     }
 
     // 3. Normal opening operation
-    if (completeClose && !io.isHigh(Input::Lsc)) {
+    if (completeClose && !events.isLatched(Latch::Lsc)) {
         completeClose = false;
         lscActivated = false;
         teach.setPosA(0);
@@ -1061,7 +1062,7 @@ int GateController::updatePositionAndRpm(bool updateRpm, bool updatePosition)
 
 bool GateController::isLsoActivated()
 {
-    const bool activated = io.isHigh(Input::Lso);
+    const bool activated = events.isLatched(Latch::Lso);
     if (activated) {
         lsoActivatedLatched = true;
         if (teach.getPosO() > 0) {
@@ -1073,7 +1074,7 @@ bool GateController::isLsoActivated()
 
 bool GateController::isLscActivated()
 {
-    const bool activated = io.isHigh(Input::Lsc);
+    const bool activated = events.isLatched(Latch::Lsc);
     if (activated) {
         lscActivatedLatched = true;
         position = 0;

@@ -3,13 +3,27 @@
 
 #include "app_controller/auto_close_timer.h"
 #include "app_controller/gate_commands.h"
-#include "hal_io/hal_io.h"
+#include "event/event.h"
 
-static bool inputs[static_cast<int>(Input::Reset) + 1];
-
-bool Io::isHigh(Input input) const
+// Events stubs: only the latches, no FreeRTOS.
+void Events::setLatch(Latch latch, bool on)
 {
-    return inputs[static_cast<int>(input)];
+    const uint32_t b = 1u << static_cast<uint8_t>(latch);
+    if (on) {
+        latches.fetch_or(b);
+    } else {
+        latches.fetch_and(~b);
+    }
+}
+
+bool Events::isLatched(Latch latch) const
+{
+    return (latches.load() & (1u << static_cast<uint8_t>(latch))) != 0;
+}
+
+uint32_t Events::bit(Event event)
+{
+    return 1u << static_cast<uint8_t>(event);
 }
 
 int main()
@@ -40,20 +54,22 @@ int main()
     assert(!timer.elapsed(500000, 0));
     assert(timer.elapsed(500001, 0));
 
-    Io io;
-    GateCommands commands(io);
-    inputs[static_cast<int>(Input::Pedestrian)] = true;
-    commands.pollPedestrian();
-    inputs[static_cast<int>(Input::Pedestrian)] = false;
-    commands.pollPedestrian();
+    Events events;
+    GateCommands commands(events);
+    events.setLatch(Latch::PedestrianHeld, true);
+    commands.update(Events::bit(Event::Pedestrian));
     assert(commands.pedestrianHold);
-    commands.openPressed = true;
-    inputs[static_cast<int>(Input::Pedestrian)] = true;
-    commands.pollPedestrian();
-    assert(!commands.pedestrianHold);
-    inputs[static_cast<int>(Input::Pedestrian)] = false;
+    assert(commands.pedestrianPressed);
+
+    // While Open is held a new Pedestrian press is ignored, but the hold level is tracked.
     commands.pedestrianPressed = false;
-    commands.pollPedestrian();
+    events.setLatch(Latch::OpenHeld, true);
+    events.setLatch(Latch::PedestrianHeld, false);
+    commands.update(0);
+    assert(commands.openPressed);
+    assert(!commands.pedestrianHold);
+    events.setLatch(Latch::PedestrianHeld, true);
+    commands.update(Events::bit(Event::Pedestrian));
     assert(commands.pedestrianHold);
     assert(!commands.pedestrianPressed);
 }

@@ -2,13 +2,14 @@
 
 #include "config/advanced_settings.h"
 #include "esp_log.h"
+#include "event/event.h"
 #include "hal_io/hal_io.h"
 #include "hal_motor/hal_motor.h"
 #include "motor_control/time_util.h"
 
 static const char* TAG = "safety";
 
-SafetyMonitor::SafetyMonitor(const Io& io, const AdvancedSettings& adv) : io(io), adv(adv)
+SafetyMonitor::SafetyMonitor(const Events& events, const AdvancedSettings& adv) : events(events), adv(adv)
 {
 }
 
@@ -57,12 +58,12 @@ bool SafetyMonitor::allOk() const
 
 bool SafetyMonitor::pollPhotocell()
 {
-    return photocellTriggered = io.isHigh(Input::Photocell);
+    return photocellTriggered = events.isLatched(Latch::Photocell);
 }
 
 bool SafetyMonitor::pollTorqueLimit()
 {
-    return torqueLimitTriggered = io.isHigh(Input::TorqueLimit);
+    return torqueLimitTriggered = events.isLatched(Latch::TorqueLimit);
 }
 
 bool SafetyMonitor::pollSafetyEdge()
@@ -70,7 +71,7 @@ bool SafetyMonitor::pollSafetyEdge()
     // The level that represents the normal/closed (safe) state.
     constexpr bool kEdgeOkHigh = true;
 
-    const bool level = io.isHigh(Input::SafetyEdge);
+    const bool level = !events.isLatched(Latch::SafetyEdge);   // high = OK
 
     // Not safe (wire open / fault): report triggered immediately.
     if (level != kEdgeOkHigh) {
@@ -212,7 +213,7 @@ void SafetyActions::resetTorqueLimitIfTriggered(bool doBacktrack, Interrupted in
         // Apply backtrack direction (writes direction pin and waits).
         applyBacktrackDirection(interrupted, movingOpen);
 
-        if (io.isHigh(Input::TorqueLimit)) {
+        if (monitor.pollTorqueLimit()) {
             ESP_LOGI(TAG, "Torque limit still triggered after reset. Not backtracking.");
             continue;
         }

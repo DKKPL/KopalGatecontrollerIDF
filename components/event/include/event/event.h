@@ -27,6 +27,7 @@ enum class Event : uint8_t {
     Learn,                   ///< Learn (reset) button pressed
     AuxInChanged,            ///< aux input turned on or off
     WifiSwitchChanged,       ///< Wi-Fi switch turned on or off
+    Remote,                  ///< a Modbus or web command waits in the gate queue
     None,                    ///< no event; set() ignores it. Keep it last.
 };
 
@@ -82,11 +83,11 @@ public:
     bool clear(Event event);
     /**
      * @brief Sleep until one of the events in mask is set, or the timeout ends.
-     *        The events stay set: the handler must clear() each one it handles, or wait()
-     *        returns at once again.
+     *        clear = false: the events stay set, and the handler must clear() each one it handles,
+     *        or wait() returns at once again. clear = true: the returned events are cleared.
      * @return the events in mask that are set (normally 0 after a timeout)
      */
-    uint32_t wait(uint32_t mask, uint32_t timeoutMs = kWaitForever);
+    uint32_t wait(uint32_t mask, uint32_t timeoutMs = kWaitForever, bool clear = false);
     /**
      * @brief Bit of one event, to build the mask for wait().
      */

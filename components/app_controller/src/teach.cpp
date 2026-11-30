@@ -4,6 +4,7 @@
 #include "config/config_storage.h"
 #include "config/teach_settings.h"
 #include "esp_log.h"
+#include "event/event.h"
 #include "hal_io/hal_io.h"
 #include "hal_motor/hal_motor.h"
 #include "motor_control/time_util.h"
@@ -131,8 +132,8 @@ void TeachSequence::reestablishGatePosition()
 {
     GateController& g = gate;
 
-    const bool atOpen = g.io.isHigh(Input::Lso);
-    const bool atClose = g.io.isHigh(Input::Lsc);
+    const bool atOpen = g.events.isLatched(Latch::Lso);
+    const bool atClose = g.events.isLatched(Latch::Lsc);
 
     if (atOpen) {
         g.position = g.teach.getPosO();
@@ -168,7 +169,7 @@ void TeachSequence::checkResetButton()
 {
     GateController& g = gate;
 
-    if (!g.io.isHigh(Input::Reset)) {
+    if (g.events.isLatched(Latch::LearnHeld)) {
         g.store.clearTeach();
         g.teach.setPosA(0);
         g.teach.setPosO(0);

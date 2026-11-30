@@ -1,9 +1,11 @@
 #ifndef APP_CONTROLLER_GATE_COMMANDS_H
 #define APP_CONTROLLER_GATE_COMMANDS_H
 
+#include <cstdint>
+
 #include "app_controller/gate_types.h"
 
-class Io;
+class Events;
 
 /**
  * @brief What someone asks the gate to do: the wall buttons, the auto-close switch and
