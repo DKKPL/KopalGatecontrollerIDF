@@ -66,7 +66,8 @@ static gpio_num_t outputPin(Output output)
     return GPIO_NUM_NC;
 }
 
-// A gate input. When its pin has settled at a new level: set the latch, set the event.
+// An input with an interrupt (all except the direction pin, which is Hall B of the encoder).
+// When its pin has settled at a new level: set the latch, set the event.
 struct Trigger {
     Input input;
     bool activeLow;      // pressed / reached / triggered = low
@@ -89,6 +90,9 @@ static Trigger triggers[] = {
     {Input::Open,        true,  40, Latch::OpenHeld,        Event::Open,                   Event::OpenReleased},
     {Input::Pedestrian,  true,  40, Latch::PedestrianHeld,  Event::Pedestrian,             Event::PedestrianReleased},
     {Input::AutoClose,   true,  40, Latch::AutoCloseSwitch, Event::AutoCloseSwitchChanged, Event::AutoCloseSwitchChanged},
+    {Input::Reset,       true,  40, Latch::LearnHeld,       Event::Learn,                  Event::None},
+    {Input::AuxIn,       true,  40, Latch::AuxIn,           Event::AuxInChanged,           Event::AuxInChanged},
+    {Input::Wifi,        true,  40, Latch::WifiSwitch,      Event::WifiSwitchChanged,      Event::WifiSwitchChanged},
 };
 
 static Events* gateEvents = nullptr;   // set by Io::begin()
@@ -156,7 +160,7 @@ void Io::begin(bool useQuadratureEncoder, Events& events)
     openInput(pins::kWifi, true);
     openInput(pins::kReset, false);
 
-    // Gate inputs: latch as they are now, then an interrupt on every edge.
+    // Inputs in triggers: latch as they are now, then an interrupt on every edge.
     gateEvents = &events;
     gpio_install_isr_service(0);
     for (Trigger& t : triggers) {

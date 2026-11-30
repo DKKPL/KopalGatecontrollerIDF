@@ -30,9 +30,9 @@ static constexpr int kTxDoneTimeoutMs = 300;      // largest response (255 bytes
 static constexpr int kTaskStack = 4096;
 static constexpr UBaseType_t kTaskPriority = 5;
 
-ModbusSlave::ModbusSlave(GateController& gate, const Io& io, PublicSettings& pub,
+ModbusSlave::ModbusSlave(GateController& gate, const Io& io, const Events& events, PublicSettings& pub,
                          AdvancedSettings& adv, ConfigStorage& store)
-    : gate(gate), io(io), pub(pub), adv(adv), store(store)
+    : gate(gate), io(io), events(events), pub(pub), adv(adv), store(store)
 {
     this->startMs = nowMs();   // was _modbusStartTime = DateTime.UtcNow
 }

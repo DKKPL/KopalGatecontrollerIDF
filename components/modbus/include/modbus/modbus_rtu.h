@@ -11,6 +11,7 @@
 #include "modbus/modbus_registers.h"
 
 class GateController;
+class Events;
 class Io;
 class PublicSettings;
 class AdvancedSettings;
@@ -23,9 +24,9 @@ struct GateStatus;
 class ModbusSlave {
 public:
     /**
-     * @brief Gate, inputs and settings are created in main.cpp and must outlive the slave.
+     * @brief Gate, inputs, input latches and settings are created in main.cpp and must outlive the slave.
      */
-    ModbusSlave(GateController& gate, const Io& io, PublicSettings& pub,
+    ModbusSlave(GateController& gate, const Io& io, const Events& events, PublicSettings& pub,
                 AdvancedSettings& adv, ConfigStorage& store);
 
     /**
@@ -135,6 +136,7 @@ private:
     // Gate, inputs and settings (owned by main.cpp)
     GateController& gate;
     const Io& io;
+    const Events& events;   ///< input latches for registers 1-11 and 18 (read only)
     PublicSettings& pub;
     AdvancedSettings& adv;
     ConfigStorage& store;

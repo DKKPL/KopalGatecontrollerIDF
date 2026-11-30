@@ -24,6 +24,9 @@ enum class Event : uint8_t {
     PhotocellChanged,        ///< photocell triggered or clear again
     SafetyEdgeChanged,       ///< safety edge triggered or clear again
     TorqueLimitChanged,      ///< driver torque alarm on or off
+    Learn,                   ///< Learn (reset) button pressed
+    AuxInChanged,            ///< aux input turned on or off
+    WifiSwitchChanged,       ///< Wi-Fi switch turned on or off
     None,                    ///< no event; set() ignores it. Keep it last.
 };
 
@@ -41,6 +44,9 @@ enum class Latch : uint8_t {
     Photocell,        ///< photocell triggered
     SafetyEdge,       ///< safety edge triggered
     TorqueLimit,      ///< driver torque alarm on
+    LearnHeld,        ///< Learn (reset) button held
+    AuxIn,            ///< aux input on
+    WifiSwitch,       ///< Wi-Fi switch on
 };
 
 /**
