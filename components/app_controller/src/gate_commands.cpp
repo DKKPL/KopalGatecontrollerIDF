@@ -8,12 +8,8 @@ GateCommands::GateCommands(Events& events) : events(events)
 
 void GateCommands::update()
 {
-    openPressed = events.getLevel(Level::OpenHeld);
-    closePressed = events.getLevel(Level::CloseHeld) && !openPressed;   // Open wins over Close
-    pedestrianHold = events.getLevel(Level::PedestrianHeld);
-
     // While Open is held, a new Close, OSC or Pedestrian press does not count (Open wins).
-    if (openPressed) {
+    if (events.getLevel(Level::OpenHeld)) {
         events.clear(Event::Close);
         events.clear(Event::Osc);
         events.clear(Event::Pedestrian);

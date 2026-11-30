@@ -4,27 +4,22 @@
 class Events;
 
 /**
- * @brief The levels of the wall buttons and the auto-close switch, read from the levels.
- *        A press that waits for the state machine is an event bit in Events (Event::Osc,
- *        Event::Pedestrian, Event::Open, Event::Close), set until a state clears it.
+ * @brief Open wins over other presses, and the auto-close setting. A press is an event in Events
+ *        (Open, Close, Osc, Pedestrian), set until a state clears it; held buttons are levels.
  */
 class GateCommands {
 public:
     /**
-     * @brief events: the button and switch levels and press events (set by Io and GateController::post).
+     * @brief events: the button levels and press events (set by Io and GateController::post).
      */
     explicit GateCommands(Events& events);
 
     /**
-     * @brief Read the levels and apply a Modbus auto-close toggle
-     *        (was IsOpenPressed, IsClosePressed, IsPedestrianPressed, IsAutoClosePressed).
-     *        A new OSC or Pedestrian press is dropped while Open is held (was PollOscButton / PollPedestrianButton).
+     * @brief Drop Close, OSC and Pedestrian presses while Open is held; update auto-close
+     *        from the switch and the Modbus toggle.
      */
     void update();
 
-    bool openPressed = false;        ///< Open held now (bOpenPressed)
-    bool closePressed = false;       ///< Close held now (bClosePressed)
-    bool pedestrianHold = false;     ///< Pedestrian held now (bPedestrianHold)
     bool autoClose = false;          ///< auto-close on: switch or Modbus (bAutoClose)
     bool remoteAutoClose = false;    ///< auto-close turned on through Modbus (coil 9)
 

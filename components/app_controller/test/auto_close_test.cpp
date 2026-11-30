@@ -78,23 +78,22 @@ int main()
     events.setLevel(Level::PedestrianHeld, true);
     events.set(Event::Pedestrian);
     commands.update();
-    assert(commands.pedestrianHold);
     assert(events.isSet(Event::Pedestrian));   // the press stays set until a state clears it
 
-    // While Open is held a new Pedestrian or OSC press is dropped, but the hold level is tracked.
+    // While Open is held a new Close, Pedestrian or OSC press is dropped; an Open press stays.
     events.clear(Event::Pedestrian);
     events.setLevel(Level::OpenHeld, true);
-    events.setLevel(Level::PedestrianHeld, false);
-    commands.update();
-    assert(commands.openPressed);
-    assert(!commands.pedestrianHold);
-    events.setLevel(Level::PedestrianHeld, true);
+    events.set(Event::Open);
+    events.set(Event::Close);
     events.set(Event::Pedestrian);
     events.set(Event::Osc);
     commands.update();
-    assert(commands.pedestrianHold);
+    assert(events.isSet(Event::Open));
+    assert(!events.isSet(Event::Close));
     assert(!events.isSet(Event::Pedestrian));
     assert(!events.isSet(Event::Osc));
+    events.clear(Event::Open);
+    events.setLevel(Level::OpenHeld, false);
 
     // Modbus coil 9 toggles auto-close on top of the switch.
     events.set(Event::AutoCloseToggle);

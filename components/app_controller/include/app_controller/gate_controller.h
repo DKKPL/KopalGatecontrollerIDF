@@ -204,7 +204,8 @@ private:
      */
     void waitForAllSafetiesOkAndLatchInputs();
     /**
-     * @brief Read the buttons and remote commands and remember any press (was PollAndLatchInputCommands).
+     * @brief During a blocking wait: apply Open-wins, settings and the auto-close timer; presses stay
+     *        set as events (was PollAndLatchInputCommands).
      */
     void pollAndLatchInputCommands();
     /**
