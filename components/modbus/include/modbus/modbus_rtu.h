@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
 
 #include "modbus/modbus_registers.h"
@@ -57,9 +58,9 @@ private:
      */
     void run();
     /**
-     * @brief Collect one request: wait up to 10 ms for a first byte, then read for 40 ms
-     *        (was ModbusReceiveFrame).
-     * @return number of bytes in buf, 0 when nothing came
+     * @brief Sleep until a request arrives; it ends when the line is quiet for 4 characters
+     *        (UART RX timeout) (was ModbusReceiveFrame).
+     * @return number of bytes in buf, 0 when the request was garbled or too long
      */
     int receiveFrame(uint8_t* buf, int size);
 
@@ -110,7 +111,7 @@ private:
     void cliExecute(modbus::CliCode code);
 
     /**
-     * @brief Send a response with DE high, then listen again (was ModbusSend).
+     * @brief Send a response and wait until the last bit is out, then listen again (was ModbusSend).
      */
     void send(const uint8_t* data, int length);
     /**
@@ -150,6 +151,7 @@ private:
 
     // Runtime
     TaskHandle_t task = nullptr;
+    QueueHandle_t uartEvents = nullptr;             ///< UART driver events: data, RX timeout, errors
     bool active = false;                            ///< the port is open
     uint8_t respBuf[kRespBufSize] = {};
     uint8_t rxBuf[kRxBufSize] = {};
