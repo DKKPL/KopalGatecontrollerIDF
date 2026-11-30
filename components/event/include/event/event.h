@@ -48,6 +48,8 @@ enum class Latch : uint8_t {
  */
 constexpr uint32_t kAllEvents = (1u << static_cast<uint8_t>(Event::None)) - 1;
 
+static_assert(static_cast<uint8_t>(Event::None) <= 24, "a FreeRTOS event group holds 24 events at most");
+
 /**
  * @brief The events and latches shared by Io, Modbus and the gate. One instance, made in main.cpp.
  */
@@ -73,8 +75,10 @@ public:
      */
     bool clear(Event event);
     /**
-     * @brief Sleep until one of the events in mask is set (they stay set), or the timeout ends.
-     * @return the events in mask that are set, 0 after a timeout
+     * @brief Sleep until one of the events in mask is set, or the timeout ends.
+     *        The events stay set: the handler must clear() each one it handles, or wait()
+     *        returns at once again.
+     * @return the events in mask that are set (normally 0 after a timeout)
      */
     uint32_t wait(uint32_t mask, uint32_t timeoutMs = kWaitForever);
     /**

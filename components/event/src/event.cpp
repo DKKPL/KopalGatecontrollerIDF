@@ -29,12 +29,18 @@ void Events::set(Event event)
 
 bool Events::clear(Event event)
 {
+    if (group == nullptr) {
+        return false;
+    }
     const uint32_t b = bit(event);
     return (xEventGroupClearBits(group, b) & b) != 0;   // returns the bits before clearing
 }
 
 uint32_t Events::wait(uint32_t mask, uint32_t timeoutMs)
 {
+    if (group == nullptr) {
+        return 0;
+    }
     const TickType_t ticks = timeoutMs == kWaitForever ? portMAX_DELAY : pdMS_TO_TICKS(timeoutMs);
     return xEventGroupWaitBits(group, mask, pdFALSE, pdFALSE, ticks) & mask;   // pdFALSE: leave them set
 }

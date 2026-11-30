@@ -74,6 +74,7 @@ struct Trigger {
     Latch latch;
     Event onActive;      // pressed / reached / triggered
     Event onInactive;    // released / left / clear; Event::None = nothing
+    gpio_num_t pin = GPIO_NUM_NC;         // inputPin(input), filled in by Io::begin()
     esp_timer_handle_t timer = nullptr;   // settle timer, made in Io::begin()
 };
 
@@ -94,22 +95,24 @@ static Events* gateEvents = nullptr;   // set by Io::begin()
 
 static bool isActive(const Trigger& t)
 {
-    return (gpio_get_level(inputPin(t.input)) == 0) == t.activeLow;
+    return (gpio_get_level(t.pin) == 0) == t.activeLow;
 }
 
 // Interrupt: ignore the bouncing, read the pin once it has settled.
 static void onEdge(void* arg)
 {
     Trigger& t = *static_cast<Trigger*>(arg);
-    gpio_intr_disable(inputPin(t.input));
-    esp_timer_start_once(t.timer, t.settleMs * 1000);
+    gpio_intr_disable(t.pin);
+    if (esp_timer_start_once(t.timer, t.settleMs * 1000) != ESP_OK) {
+        gpio_intr_enable(t.pin);   // no settle round coming: keep the pin alive
+    }
 }
 
 // Pin settled: if it changed, set the latch and the event.
 static void onSettled(void* arg)
 {
     Trigger& t = *static_cast<Trigger*>(arg);
-    gpio_intr_enable(inputPin(t.input));
+    gpio_intr_enable(t.pin);
     const bool active = isActive(t);
     if (active != gateEvents->isLatched(t.latch)) {
         gateEvents->setLatch(t.latch, active);
@@ -157,15 +160,15 @@ void Io::begin(bool useQuadratureEncoder, Events& events)
     gateEvents = &events;
     gpio_install_isr_service(0);
     for (Trigger& t : triggers) {
+        t.pin = inputPin(t.input);
         events.setLatch(t.latch, isActive(t));
         esp_timer_create_args_t timer = {};
         timer.callback = &onSettled;
         timer.arg = &t;
         ESP_ERROR_CHECK(esp_timer_create(&timer, &t.timer));
-        const gpio_num_t pin = inputPin(t.input);
-        gpio_set_intr_type(pin, GPIO_INTR_ANYEDGE);
-        ESP_ERROR_CHECK(gpio_isr_handler_add(pin, &onEdge, &t));
-        gpio_intr_enable(pin);
+        gpio_set_intr_type(t.pin, GPIO_INTR_ANYEDGE);
+        ESP_ERROR_CHECK(gpio_isr_handler_add(t.pin, &onEdge, &t));   // also enables the interrupt
+        onEdge(&t);   // one settle round now: catches a change before the interrupt was attached
     }
 }
 
