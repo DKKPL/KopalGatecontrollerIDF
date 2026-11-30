@@ -6,10 +6,10 @@
 
 static const char* TAG = "event";
 
-// Bit of one latch in latches.
-static uint32_t latchBit(Latch latch)
+// Bit of one level in levels.
+static uint32_t levelBit(Level level)
 {
-    return 1u << static_cast<uint8_t>(latch);
+    return 1u << static_cast<uint8_t>(level);
 }
 
 void Events::begin()
@@ -36,14 +36,31 @@ bool Events::clear(Event event)
     return (xEventGroupClearBits(group, b) & b) != 0;   // returns the bits before clearing
 }
 
-uint32_t Events::wait(uint32_t mask, uint32_t timeoutMs, bool clear)
+void Events::clearMask(uint32_t mask)
+{
+    if (group != nullptr) {
+        xEventGroupClearBits(group, mask);
+    }
+}
+
+bool Events::isSet(Event event) const
+{
+    return (get() & bit(event)) != 0;
+}
+
+uint32_t Events::get() const
+{
+    return group != nullptr ? xEventGroupGetBits(group) : 0;
+}
+
+uint32_t Events::wait(uint32_t mask, uint32_t timeoutMs)
 {
     if (group == nullptr) {
         return 0;
     }
     const TickType_t ticks = timeoutMs == kWaitForever ? portMAX_DELAY : pdMS_TO_TICKS(timeoutMs);
-    // pdFALSE (4th): any one of the bits is enough.
-    return xEventGroupWaitBits(group, mask, clear ? pdTRUE : pdFALSE, pdFALSE, ticks) & mask;
+    // pdFALSE, pdFALSE: leave the bits set; any one of them is enough.
+    return xEventGroupWaitBits(group, mask, pdFALSE, pdFALSE, ticks) & mask;
 }
 
 uint32_t Events::bit(Event event)
@@ -51,16 +68,16 @@ uint32_t Events::bit(Event event)
     return 1u << static_cast<uint8_t>(event);
 }
 
-void Events::setLatch(Latch latch, bool on)
+void Events::setLevel(Level level, bool on)
 {
     if (on) {
-        latches.fetch_or(latchBit(latch));
+        levels.fetch_or(levelBit(level));
     } else {
-        latches.fetch_and(~latchBit(latch));
+        levels.fetch_and(~levelBit(level));
     }
 }
 
-bool Events::isLatched(Latch latch) const
+bool Events::getLevel(Level level) const
 {
-    return (latches.load() & latchBit(latch)) != 0;
+    return (levels.load() & levelBit(level)) != 0;
 }

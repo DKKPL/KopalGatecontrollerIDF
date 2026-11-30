@@ -136,7 +136,7 @@ private:
     // Gate, inputs and settings (owned by main.cpp)
     GateController& gate;
     const Io& io;
-    const Events& events;   ///< input latches for registers 1-11 and 18 (read only)
+    const Events& events;   ///< input levels for registers 1-11 and 18 (read only)
     PublicSettings& pub;
     AdvancedSettings& adv;
     ConfigStorage& store;

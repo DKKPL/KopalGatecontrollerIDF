@@ -49,19 +49,19 @@ int ModbusSlave::readInputRegister(int addr, const GateStatus& st)
     // A bool returns as 1 or 0.
     switch (reg) {
     // PCB input LEDs, 1 = LED on. The LED is on when the pin is low, except the safety strip.
-    // The inputs read their debounced latch; the LED meaning stays the same, so
-    // inputs whose latch is active-high (limit switches, photocell, torque) read !latch.
-    case Register::PushOpen: return events.isLatched(Latch::OpenHeld);           // GPIO10
-    case Register::PushClose: return events.isLatched(Latch::CloseHeld);         // GPIO12
-    case Register::PushOsc: return events.isLatched(Latch::OscHeld);             // GPIO11
-    case Register::Pedestrian: return events.isLatched(Latch::PedestrianHeld);   // GPIO13
-    case Register::LimitOpen: return !events.isLatched(Latch::Lso);              // GPIO8
-    case Register::LimitClose: return !events.isLatched(Latch::Lsc);             // GPIO9
-    case Register::Photocell: return !events.isLatched(Latch::Photocell);        // GPIO48
-    case Register::SafetyStrip: return !events.isLatched(Latch::SafetyEdge);     // GPIO1, LED on when high
-    case Register::AutoClose: return events.isLatched(Latch::AutoCloseSwitch);   // GPIO14
-    case Register::Learn: return events.isLatched(Latch::LearnHeld);             // GPIO2
-    case Register::AuxIn: return events.isLatched(Latch::AuxIn);                 // GPIO35
+    // The inputs read their debounced level; the LED meaning stays the same, so
+    // inputs whose level is active-high (limit switches, photocell, torque) read !level.
+    case Register::PushOpen: return events.getLevel(Level::OpenHeld);           // GPIO10
+    case Register::PushClose: return events.getLevel(Level::CloseHeld);         // GPIO12
+    case Register::PushOsc: return events.getLevel(Level::OscHeld);             // GPIO11
+    case Register::Pedestrian: return events.getLevel(Level::PedestrianHeld);   // GPIO13
+    case Register::LimitOpen: return !events.getLevel(Level::Lso);              // GPIO8
+    case Register::LimitClose: return !events.getLevel(Level::Lsc);             // GPIO9
+    case Register::Photocell: return !events.getLevel(Level::Photocell);        // GPIO48
+    case Register::SafetyStrip: return !events.getLevel(Level::SafetyEdge);     // GPIO1, LED on when high
+    case Register::AutoClose: return events.getLevel(Level::AutoCloseSwitch);   // GPIO14
+    case Register::Learn: return events.getLevel(Level::LearnHeld);             // GPIO2
+    case Register::AuxIn: return events.getLevel(Level::AuxIn);                 // GPIO35
 
     // PCB output LEDs. Reading an output pin back was unreliable on nanoFramework
     // (it reads the pad, not the latch), so the gate's own state is used.
@@ -74,7 +74,7 @@ int ModbusSlave::readInputRegister(int addr, const GateStatus& st)
     // have no pin to read and stay 0.
     case Register::Pulses: return 0x0000;
     case Register::Direction: return io.hasFeedbackDirection() && io.isHigh(Input::FeedbackDirection);  // GPIO37
-    case Register::TorqueLimit: return !events.isLatched(Latch::TorqueLimit);   // GPIO34, LED on when low
+    case Register::TorqueLimit: return !events.getLevel(Level::TorqueLimit);   // GPIO34, LED on when low
     case Register::Torque: return 0x0000;
     case Register::Speed: return 0x0000;
     case Register::DirectionReq: return st.actualDirectionOpening;       // GPIO40

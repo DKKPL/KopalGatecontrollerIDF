@@ -67,12 +67,12 @@ static gpio_num_t outputPin(Output output)
 }
 
 // An input with an interrupt (all except the direction pin, which is Hall B of the encoder).
-// When its pin has settled at a new level: set the latch, set the event.
+// When its pin has settled at a new level: set the level, set the event.
 struct Trigger {
     Input input;
     bool activeLow;      // pressed / reached / triggered = low
     uint8_t settleMs;    // wait this long after an edge before reading the pin
-    Latch latch;
+    Level level;
     Event onActive;      // pressed / reached / triggered
     Event onInactive;    // released / left / clear; Event::None = nothing
     gpio_num_t pin = GPIO_NUM_NC;         // inputPin(input), filled in by Io::begin()
@@ -80,19 +80,19 @@ struct Trigger {
 };
 
 static Trigger triggers[] = {
-    {Input::Lsc,         false, 5,  Latch::Lsc,             Event::LscChanged,             Event::LscChanged},
-    {Input::Lso,         false, 5,  Latch::Lso,             Event::LsoChanged,             Event::LsoChanged},
-    {Input::Photocell,   false, 5,  Latch::Photocell,       Event::PhotocellChanged,       Event::PhotocellChanged},
-    {Input::SafetyEdge,  true,  5,  Latch::SafetyEdge,      Event::SafetyEdgeChanged,      Event::SafetyEdgeChanged},
-    {Input::TorqueLimit, false, 5,  Latch::TorqueLimit,     Event::TorqueLimitChanged,     Event::TorqueLimitChanged},
-    {Input::Osc,         true,  40, Latch::OscHeld,         Event::Osc,                    Event::None},
-    {Input::Close,       true,  40, Latch::CloseHeld,       Event::Close,                  Event::None},
-    {Input::Open,        true,  40, Latch::OpenHeld,        Event::Open,                   Event::OpenReleased},
-    {Input::Pedestrian,  true,  40, Latch::PedestrianHeld,  Event::Pedestrian,             Event::PedestrianReleased},
-    {Input::AutoClose,   true,  40, Latch::AutoCloseSwitch, Event::AutoCloseSwitchChanged, Event::AutoCloseSwitchChanged},
-    {Input::Reset,       true,  40, Latch::LearnHeld,       Event::Learn,                  Event::None},
-    {Input::AuxIn,       true,  40, Latch::AuxIn,           Event::AuxInChanged,           Event::AuxInChanged},
-    {Input::Wifi,        true,  40, Latch::WifiSwitch,      Event::WifiSwitchChanged,      Event::WifiSwitchChanged},
+    {Input::Lsc,         false, 5,  Level::Lsc,             Event::LscChanged,             Event::LscChanged},
+    {Input::Lso,         false, 5,  Level::Lso,             Event::LsoChanged,             Event::LsoChanged},
+    {Input::Photocell,   false, 5,  Level::Photocell,       Event::PhotocellChanged,       Event::PhotocellChanged},
+    {Input::SafetyEdge,  true,  5,  Level::SafetyEdge,      Event::SafetyEdgeChanged,      Event::SafetyEdgeChanged},
+    {Input::TorqueLimit, false, 5,  Level::TorqueLimit,     Event::TorqueLimitChanged,     Event::TorqueLimitChanged},
+    {Input::Osc,         true,  40, Level::OscHeld,         Event::Osc,                    Event::None},
+    {Input::Close,       true,  40, Level::CloseHeld,       Event::Close,                  Event::None},
+    {Input::Open,        true,  40, Level::OpenHeld,        Event::Open,                   Event::OpenReleased},
+    {Input::Pedestrian,  true,  40, Level::PedestrianHeld,  Event::Pedestrian,             Event::PedestrianReleased},
+    {Input::AutoClose,   true,  40, Level::AutoCloseSwitch, Event::AutoCloseSwitchChanged, Event::AutoCloseSwitchChanged},
+    {Input::Reset,       true,  40, Level::LearnHeld,       Event::Learn,                  Event::None},
+    {Input::AuxIn,       true,  40, Level::AuxIn,           Event::AuxInChanged,           Event::AuxInChanged},
+    {Input::Wifi,        true,  40, Level::WifiSwitch,      Event::WifiSwitchChanged,      Event::WifiSwitchChanged},
 };
 
 static Events* gateEvents = nullptr;   // set by Io::begin()
@@ -112,14 +112,14 @@ static void onEdge(void* arg)
     }
 }
 
-// Pin settled: if it changed, set the latch and the event.
+// Pin settled: if it changed, set the level and the event.
 static void onSettled(void* arg)
 {
     Trigger& t = *static_cast<Trigger*>(arg);
     gpio_intr_enable(t.pin);
     const bool active = isActive(t);
-    if (active != gateEvents->isLatched(t.latch)) {
-        gateEvents->setLatch(t.latch, active);
+    if (active != gateEvents->getLevel(t.level)) {
+        gateEvents->setLevel(t.level, active);
         gateEvents->set(active ? t.onActive : t.onInactive);
     }
 }
@@ -160,12 +160,12 @@ void Io::begin(bool useQuadratureEncoder, Events& events)
     openInput(pins::kWifi, true);
     openInput(pins::kReset, false);
 
-    // Inputs in triggers: latch as they are now, then an interrupt on every edge.
+    // Inputs in triggers: level as they are now, then an interrupt on every edge.
     gateEvents = &events;
     gpio_install_isr_service(0);
     for (Trigger& t : triggers) {
         t.pin = inputPin(t.input);
-        events.setLatch(t.latch, isActive(t));
+        events.setLevel(t.level, isActive(t));
         esp_timer_create_args_t timer = {};
         timer.callback = &onSettled;
         timer.arg = &t;

@@ -132,8 +132,8 @@ void TeachSequence::reestablishGatePosition()
 {
     GateController& g = gate;
 
-    const bool atOpen = g.events.isLatched(Latch::Lso);
-    const bool atClose = g.events.isLatched(Latch::Lsc);
+    const bool atOpen = g.events.getLevel(Level::Lso);
+    const bool atClose = g.events.getLevel(Level::Lsc);
 
     if (atOpen) {
         g.position = g.teach.getPosO();
@@ -169,7 +169,7 @@ void TeachSequence::checkResetButton()
 {
     GateController& g = gate;
 
-    if (g.events.isLatched(Latch::LearnHeld)) {
+    if (g.events.getLevel(Level::LearnHeld)) {
         g.store.clearTeach();
         g.teach.setPosA(0);
         g.teach.setPosO(0);

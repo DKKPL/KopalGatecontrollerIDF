@@ -6,7 +6,6 @@
 #include <mutex>
 
 #include "freertos/FreeRTOS.h"
-#include "freertos/queue.h"
 #include "freertos/task.h"
 
 #include "app_controller/auto_close_timer.h"
@@ -18,6 +17,7 @@
 #include "motor_control/ramp_generator.h"
 #include "motor_control/safety.h"
 
+class Events;
 class Io;
 class Motor;
 class Counter;
@@ -36,7 +36,7 @@ public:
     /**
      * @brief Hardware and settings are created in main.cpp and must outlive the controller.
      */
-    GateController(Io& io, Motor& motor, Counter& counter,
+    GateController(Io& io, Events& events, Motor& motor, Counter& counter,
                    const PublicSettings& pub, AdvancedSettings& adv,
                    TeachSettings& teach, ConfigStorage& store);
 
@@ -45,8 +45,8 @@ public:
      */
     void start();
     /**
-     * @brief Ask the gate to do something (open, close, ...). Safe to call from any task.
-     * @return false when the command queue is full.
+     * @brief Ask the gate to do something (open, close, ...): sets the matching event. Safe from any task.
+     * @return always true (kept for the callers)
      */
     bool post(GateCommand cmd);
     /**
@@ -71,7 +71,7 @@ private:
 
     static constexpr int kTaskStack = 8192;
     static constexpr UBaseType_t kTaskPriority = 10;
-    static constexpr int kQueueLength = 16;
+    static constexpr uint32_t kIdleWaitMs = 100;   ///< longest sleep while the motor is still (timers)
 
     /**
      * @brief FreeRTOS entry point; calls run() on the controller passed as arg.
@@ -83,8 +83,8 @@ private:
      */
     void run();
     /**
-     * @brief The 10 ms loop: read inputs, handle safeties, run the current state
-     *        (was State_NormalOperation).
+     * @brief The main loop: read inputs, handle safeties, run the current state (was State_NormalOperation).
+     *        Sleeps until an event; at most 10 ms while the motor runs, 100 ms while it is still.
      */
     void normalOperation();
 
@@ -208,9 +208,9 @@ private:
      */
     void pollAndLatchInputCommands();
     /**
-     * @brief Handle all commands that other tasks sent with post() (was PollRemoteCommands).
+     * @brief Re-apply the motor-disable setting when the web page saved the settings (was PollRemoteCommands).
      */
-    void drainCommands();
+    void applySettingsIfAsked();
     void updateAutoCloseTimer();
 
     /**
@@ -229,6 +229,7 @@ private:
 
     // Hardware and settings, owned by main.cpp
     Io& io;
+    Events& events;   ///< input levels and events (set by Io and post())
     Motor& motor;
     Counter& counter;
     const PublicSettings& pub;
@@ -284,7 +285,6 @@ private:
     int64_t simOpenClosedSinceMs = -1;        ///< -1 = not set
 
     // Task plumbing
-    QueueHandle_t commandQueue = nullptr;
     TaskHandle_t task = nullptr;
     mutable std::mutex statusMu;
     GateStatus status;

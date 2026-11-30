@@ -7,18 +7,18 @@
 struct EventGroupDef_t;   // FreeRTOS EventGroupHandle_t, kept out of this header
 
 /**
- * @brief Something that happened. Set by Io (later also Modbus, motion, timers), cleared by its
- *        handler with Events::clear().
+ * @brief Something that happened. It is latched: it stays set until its handler clears it with
+ *        Events::clear(); the gate state functions read it with isSet().
  */
 enum class Event : uint8_t {
-    Open,                    ///< Open pressed (button, later also Modbus coil 1)
-    Close,                   ///< Close pressed (button, later also Modbus coil 2)
-    Osc,                     ///< open-stop-close pressed (button, later also Modbus coil 3)
-    Pedestrian,              ///< Pedestrian pressed (button, later also Modbus coil 4)
+    Open,                    ///< open asked: Open button pressed, Modbus coil 1, or Open held during a wait (bLatchedOpenPressed)
+    Close,                   ///< close asked: Close button pressed, Modbus coil 2, or Close held during a wait (bLatchedClosePressed)
+    Osc,                     ///< open-stop-close pressed: button or Modbus coil 3 (bLatchedOSCPressed)
+    Pedestrian,              ///< Pedestrian pressed: button or Modbus coil 4 (bPedestrianPressed / bLatchedPedestrianPressed)
     OpenReleased,            ///< Open button released
     PedestrianReleased,      ///< Pedestrian button released
     AutoCloseSwitchChanged,  ///< auto-close switch turned on or off
-    AutoCloseToggle,         ///< Modbus coil 9: toggle auto-close (set by Modbus in step 4)
+    AutoCloseToggle,         ///< Modbus coil 9: toggle auto-close
     LsoChanged,              ///< limit switch open reached or left
     LscChanged,              ///< limit switch closed reached or left
     PhotocellChanged,        ///< photocell triggered or clear again
@@ -27,14 +27,14 @@ enum class Event : uint8_t {
     Learn,                   ///< Learn (reset) button pressed
     AuxInChanged,            ///< aux input turned on or off
     WifiSwitchChanged,       ///< Wi-Fi switch turned on or off
-    Remote,                  ///< a Modbus or web command waits in the gate queue
+    ApplySettings,           ///< web saved the settings: re-apply USE_MOTOR_DISABLE
     None,                    ///< no event; set() ignores it. Keep it last.
 };
 
 /**
- * @brief How an input is now. Only Io sets and clears a latch; anyone may read it.
+ * @brief How an input is now: follows the pin (after settling). Only Io sets it; anyone may read it.
  */
-enum class Latch : uint8_t {
+enum class Level : uint8_t {
     OpenHeld,         ///< Open button held
     CloseHeld,        ///< Close button held
     OscHeld,          ///< open-stop-close button held
@@ -58,7 +58,7 @@ constexpr uint32_t kAllEvents = (1u << static_cast<uint8_t>(Event::None)) - 1;
 static_assert(static_cast<uint8_t>(Event::None) <= 24, "a FreeRTOS event group holds 24 events at most");
 
 /**
- * @brief The events and latches shared by Io, Modbus and the gate. One instance, made in main.cpp.
+ * @brief The levels and events shared by Io, Modbus and the gate. One instance, made in main.cpp.
  */
 class Events {
 public:
@@ -82,29 +82,39 @@ public:
      */
     bool clear(Event event);
     /**
-     * @brief Sleep until one of the events in mask is set, or the timeout ends.
-     *        clear = false: the events stay set, and the handler must clear() each one it handles,
-     *        or wait() returns at once again. clear = true: the returned events are cleared.
+     * @brief Clear every event in mask (Events::bit() values).
+     */
+    void clearMask(uint32_t mask);
+    /**
+     * @brief Whether an event is set, without clearing it.
+     */
+    bool isSet(Event event) const;
+    /**
+     * @brief All events that are set now.
+     */
+    uint32_t get() const;
+    /**
+     * @brief Sleep until one of the events in mask is set, or the timeout ends. The events stay set.
      * @return the events in mask that are set (normally 0 after a timeout)
      */
-    uint32_t wait(uint32_t mask, uint32_t timeoutMs = kWaitForever, bool clear = false);
+    uint32_t wait(uint32_t mask, uint32_t timeoutMs = kWaitForever);
     /**
      * @brief Bit of one event, to build the mask for wait().
      */
     static uint32_t bit(Event event);
 
     /**
-     * @brief Turn a latch on or off; only Io calls this.
+     * @brief Set the level of an input; only Io calls this.
      */
-    void setLatch(Latch latch, bool on);
+    void setLevel(Level level, bool on);
     /**
-     * @brief Whether a latch is on now (button held, switch on, safety triggered, ...).
+     * @brief Level of an input now: true when on (button held, switch on, safety triggered, ...).
      */
-    bool isLatched(Latch latch) const;
+    bool getLevel(Level level) const;
 
 private:
     EventGroupDef_t* group = nullptr;   ///< one bit per Event
-    std::atomic<uint32_t> latches{0};   ///< one bit per Latch
+    std::atomic<uint32_t> levels{0};    ///< one bit per Level
 };
 
 #endif // EVENT_EVENT_H

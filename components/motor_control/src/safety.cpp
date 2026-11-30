@@ -58,12 +58,12 @@ bool SafetyMonitor::allOk() const
 
 bool SafetyMonitor::pollPhotocell()
 {
-    return photocellTriggered = events.isLatched(Latch::Photocell);
+    return photocellTriggered = events.getLevel(Level::Photocell);
 }
 
 bool SafetyMonitor::pollTorqueLimit()
 {
-    return torqueLimitTriggered = events.isLatched(Latch::TorqueLimit);
+    return torqueLimitTriggered = events.getLevel(Level::TorqueLimit);
 }
 
 bool SafetyMonitor::pollSafetyEdge()
@@ -71,7 +71,7 @@ bool SafetyMonitor::pollSafetyEdge()
     // The level that represents the normal/closed (safe) state.
     constexpr bool kEdgeOkHigh = true;
 
-    const bool level = !events.isLatched(Latch::SafetyEdge);   // high = OK
+    const bool level = !events.getLevel(Level::SafetyEdge);   // high = OK
 
     // Not safe (wire open / fault): report triggered immediately.
     if (level != kEdgeOkHigh) {
