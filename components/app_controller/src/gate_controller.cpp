@@ -162,7 +162,7 @@ void GateController::normalOperation()
     // Main operation loop: read inputs, update state, dispatch the state handler, sleep until an event.
     while (!restartRequested) {
         if (motion.getMoving()) {
-            updateMotion();   // position, speed, ramp, trace (Event::Tick wakes the loop every 10 ms)
+            updatePositionAndRpm();
         }
 
         if (nowMs() - lastPrintMs >= 2000) {
@@ -212,6 +212,7 @@ void GateController::normalOperation()
         default: break;
         }
 
+        motion.tick();      // while moving: speed zones, ramp, trace (was setMotorSpeed + ramp.tick)
         publishStatus();    // new: snapshot for Modbus / web
 
         // Sleep until something new happens: while the motor runs Motion sets Event::Tick every 10 ms,
@@ -359,7 +360,7 @@ void GateController::stateClosingNormalStop()
     }
 
     // Wait for the motor to stop
-    while (static_cast<int>(motion.measureRpm()) > 0) {
+    while (updatePositionAndRpm(true, false) > 0) {
         pollAndLatchInputCommands();
         sleepMs(kPollIntervalMs);
     }
@@ -558,7 +559,7 @@ void GateController::stateOpeningNormalStop()
     }
 
     // Wait for the motor to stop
-    while (static_cast<int>(motion.measureRpm()) > 0) {
+    while (updatePositionAndRpm(true, false) > 0) {
         pollAndLatchInputCommands();
         sleepMs(kPollIntervalMs);
     }
@@ -891,15 +892,17 @@ void GateController::checkMaxRunTimeExceeded()
     }
 }
 
-void GateController::updateMotion()
+int GateController::updatePositionAndRpm(bool updateRpm, bool updatePosition)
 {
-    // Position, speed, ramp and trace; true when the pedestrian position is reached.
-    if (motion.tick() && pedestrianMode) {
-        if (step == MainLoopStep::Closing) {
+    const int rpm = motion.readEncoder(updateRpm, updatePosition);
+
+    if (pedestrianMode) {
+        const int64_t distanceToPedes = motion.getPosition() - pedestrianPulses();
+        if (step == MainLoopStep::Closing && distanceToPedes <= 0) {
             pedestrianMode = false;
             atPedestrianPosition = true;
             setMainLoopStep(MainLoopStep::ClosingNormalStop, "Pedestrian mode closing reached");
-        } else if (step == MainLoopStep::Opening) {
+        } else if (step == MainLoopStep::Opening && distanceToPedes >= 0) {
             pedestrianMode = false;
             atPedestrianPosition = true;
             setMainLoopStep(MainLoopStep::OpeningNormalStop, "Pedestrian mode opening reached");
@@ -907,6 +910,7 @@ void GateController::updateMotion()
     }
 
     checkMaxRunTimeExceeded();
+    return rpm;
 }
 
 bool GateController::isLsoActivated()

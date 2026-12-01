@@ -15,7 +15,7 @@ enum class Direction : uint8_t;
 
 /**
  * @brief Moves the motor: position, speed zones, ramp, torque zone and trace.
- *        The gate starts and stops it; tick() runs on every Event::Tick while it moves.
+ *        The gate starts and stops it, reads the encoder and calls tick() on every pass while it moves.
  */
 class Motion {
 public:
@@ -33,8 +33,8 @@ public:
     Motion(Motor& motor, Counter& counter, const Io& io, const AdvancedSettings& adv, Events& events);
 
     /**
-     * @brief Start moving and the 10 ms beat; target is where to stop early (pedestrian) or kNoTarget.
-     *        Does nothing when already moving.
+     * @brief Start moving and the 10 ms beat; target is the pedestrian position (slow down before it)
+     *        or kNoTarget. Does nothing when already moving.
      */
     void start(Direction direction, Profile profile, int64_t target = kNoTarget);
     /**
@@ -42,18 +42,18 @@ public:
      */
     void stop(bool hard = false);
     /**
-     * @brief One beat: read the encoder, set speed and torque, step the ramp, record the trace.
-     * @return true when the target was just reached
+     * @brief One beat while moving: set speed and torque, step the ramp, record the trace.
      */
-    bool tick();
+    void tick();
+    /**
+     * @brief Read the encoder: the rpm and/or the position and the actual direction
+     *        (encoder part of the old UpdatePositionAndRpm).
+     * @return the rpm
+     */
+    int readEncoder(bool updateRpm = true, bool updatePosition = true);
 
     /**
-     * @brief Read the rpm without changing the position (waiting for the motor to coast to a stop).
-     */
-    float measureRpm();
-
-    /**
-     * @brief Change where to stop early while moving (pedestrian pressed), or kNoTarget.
+     * @brief Change the pedestrian position while moving (pedestrian pressed), or kNoTarget.
      */
     void setTarget(int64_t target);
     /**
@@ -78,23 +78,10 @@ private:
     static constexpr uint32_t kTickMs = 10;        ///< time between two beats
 
     /**
-     * @brief Take the encoder count since the last read and update the rpm.
-     * @return the count
-     */
-    int32_t readCount();
-    /**
-     * @brief Read the encoder: position, rpm and (quadrature) the actual direction (was UpdatePositionAndRpm).
-     */
-    void readEncoder();
-    /**
      * @brief Pick speed and torque for the profile and position: ramp up, slow down near the end,
      *        low torque zone near closed (was GateController::setMotorSpeed).
      */
     void updateSpeed();
-    /**
-     * @brief True when the position passed the target in the moving direction.
-     */
-    bool targetReached() const;
 
     Motor& motor;
     Counter& counter;
@@ -106,7 +93,6 @@ private:
     EventTimer tickTimer;              ///< repeating, sets Event::Tick while moving
 
     Profile profile = Profile::Slow;
-    bool closing = false;              ///< commanded direction
     bool moving = false;
     bool opening = false;              ///< actual direction from the quadrature encoder
     int64_t position = 0;

@@ -61,7 +61,7 @@ void TeachSequence::run()
                 if (!g.ensureSafetyAndResume(Direction::Close)) {
                     continue;
                 }
-                g.updateMotion();
+                g.updatePositionAndRpm(false, true);
                 g.isLscActivated();
 
                 if (nowMs() - lastPrintCloseMs >= 1000) {
@@ -91,7 +91,7 @@ void TeachSequence::run()
                     continue;
                 }
                 g.startMotor(Direction::Open);
-                g.updateMotion();
+                g.updatePositionAndRpm(false, true);
                 g.isLsoActivated();
 
                 if (nowMs() - lastPrintOpenMs >= 1000) {

@@ -24,12 +24,10 @@ void Motion::start(Direction direction, Profile profile, int64_t target)
 
     this->profile = profile;
     this->target = target;
-    closing = direction == Direction::Close;
     ramp.clear();   // every movement starts from a clean ramp
     trace.reset();
     loggedLowSpeedClosing = false;
     loggedLowSpeedOpening = false;
-    lastReadMs = nowMs();
 
     motor.setDirection(direction);
     updateSpeed();
@@ -81,50 +79,50 @@ void Motion::setTarget(int64_t target)
     this->target = target;
 }
 
-int32_t Motion::readCount()
+int Motion::readEncoder(bool updateRpm, bool updatePosition)
 {
     // Created on first use (quadrature: Hall A + B, else Hall A only).
     if (!counter.isStarted()) {
         counter.begin(adv.getUseQuadratureEncoder());
     }
+
     // Read the count and set it back to 0.
-    const int32_t count = counter.takeCount();
+    const int32_t actualCount = counter.takeCount();
 
     const int64_t now = nowMs();
-    const int64_t dtMs = now - lastReadMs;
-    if (dtMs > 0) {
-        const float rotationsPerMs = static_cast<float>(count) / adv.getEncPpr() / static_cast<float>(dtMs);
-        rpm = std::fabs(rotationsPerMs * 60.0f * 1000.0f);
+    if (updateRpm) {
+        const int64_t dtMs = now - lastReadMs;
+        if (dtMs > 0) {
+            const float rotationsPerMs = static_cast<float>(actualCount) / adv.getEncPpr() / static_cast<float>(dtMs);
+            rpm = std::fabs(rotationsPerMs * 60.0f * 1000.0f);
+        }
     }
     lastReadMs = now;
-    return count;
-}
 
-float Motion::measureRpm()
-{
-    readCount();   // the position is not updated: pulses while coasting out are dropped
-    return rpm;
-}
+    if (updatePosition) {
+        if (adv.getUseQuadratureEncoder()) {
+            // Signed count: positive = opening, negative = closing.
+            const int64_t delta = adv.getInvertEncoderCount() ? -actualCount : actualCount;
+            position += delta;
 
-void Motion::readEncoder()
-{
-    const int32_t count = readCount();
-
-    if (adv.getUseQuadratureEncoder()) {
-        // Signed count: positive = opening, negative = closing.
-        const int64_t delta = adv.getInvertEncoderCount() ? -count : count;
-        position += delta;
-        if (delta != 0) {
-            opening = delta > 0;   // no direction pin in quadrature mode
-        }
-    } else {
-        // Single pulse: the direction comes from the direction pin.
-        if (getOpening() ^ adv.getInvertEncoderCount()) {
-            position += count;
+            // Keep the direction in sync (no feedback pin in quadrature mode).
+            if (delta > 0) {
+                opening = true;
+            } else if (delta < 0) {
+                opening = false;
+            }
         } else {
-            position -= count;
+            // Single pulse: direction comes from the feedback pin.
+            const bool effectiveDirection = getOpening() ^ adv.getInvertEncoderCount();
+            if (effectiveDirection) {
+                position += actualCount;
+            } else {
+                position -= actualCount;
+            }
         }
     }
+
+    return static_cast<int>(rpm);
 }
 
 void Motion::updateSpeed()
@@ -200,20 +198,11 @@ void Motion::updateSpeed()
     lastProfile = profile;   // lets the next call see whether a close just started
 }
 
-bool Motion::targetReached() const
-{
-    if (target == kNoTarget) {
-        return false;
-    }
-    return closing ? position <= target : position >= target;
-}
-
-bool Motion::tick()
+void Motion::tick()
 {
     if (!moving) {
-        return false;
+        return;
     }
-    readEncoder();
     updateSpeed();
     ramp.tick();
 
@@ -224,7 +213,6 @@ bool Motion::tick()
         trace.record(position, motor.getSpeed(), rpm, traceDir, traceRamp,
                      events.getLevel(Level::Lso), events.getLevel(Level::Lsc));
     }
-    return targetReached();
 }
 
 const MoveTrace& Motion::getTrace() const
