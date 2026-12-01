@@ -114,6 +114,7 @@ void EventTimer::stop()
 
 bool EventTimer::isDue() const
 {
+    //read the value safely.
     return due.load();
 }
 
