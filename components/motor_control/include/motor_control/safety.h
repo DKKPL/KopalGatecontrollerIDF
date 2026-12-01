@@ -28,9 +28,9 @@ enum class Interrupted : uint8_t {
 class SafetyMonitor {
 public:
     /**
-     * @brief events: the safety latches (set by Io). adv: settings (safety-edge wait time).
+     * @brief events: the safety levels (set by Io), and Event::Timer for the edge wait. adv: settings.
      */
-    SafetyMonitor(const Events& events, const AdvancedSettings& adv);
+    SafetyMonitor(Events& events, const AdvancedSettings& adv);
 
     /**
      * @brief True when the gate may close: photocell and torque limit are clear (was SF_C).
@@ -77,21 +77,12 @@ public:
     bool isSafetyEdgeTriggered() const;
 
 private:
-    /**
-     * @brief Start timing how long the safety edge has been released (if not timing yet).
-     */
-    void startEdgeClearTimer();
-    /**
-     * @brief Stop timing.
-     */
-    void stopEdgeClearTimer();
-
     const Events& events;
     const AdvancedSettings& adv;
     bool safetyEdgeTriggered = false;
     bool photocellTriggered = false;
     bool torqueLimitTriggered = false;
-    int64_t edgeOkSinceMs = -1;  ///< when the edge was released; -1 = not timing
+    EventTimer edgeClearTimer;   ///< runs while the released edge waits SafetyEdgeWaitTime
 };
 
 /**

@@ -15,8 +15,8 @@
 #include "motor_control/move_trace.h"
 #include "motor_control/ramp_generator.h"
 #include "motor_control/safety.h"
+#include "signals/signals.h"
 
-class Events;
 class Io;
 class Motor;
 class Counter;
@@ -70,7 +70,6 @@ private:
 
     static constexpr int kTaskStack = 8192;
     static constexpr UBaseType_t kTaskPriority = 10;
-    static constexpr uint32_t kIdleWaitMs = 100;   ///< longest sleep while the motor is still (timers)
 
     /**
      * @brief FreeRTOS entry point; calls run() on the controller passed as arg.
@@ -211,7 +210,14 @@ private:
      * @brief Re-apply the motor-disable setting when the web page saved the settings (was PollRemoteCommands).
      */
     void applySettingsIfAsked();
+    /**
+     * @brief Stop or start the auto-close delay from the switch, the safeties and the held buttons.
+     */
     void updateAutoCloseTimer();
+    /**
+     * @brief Start the lock and passage-light timers again (the motor stopped, or the photocell held auto-close).
+     */
+    void startIdleTimers();
 
     /**
      * @brief Lock the gate once it has been still long enough, or right away when fully closed.
@@ -277,12 +283,14 @@ private:
     bool closeAfterTeach = false;
     bool restartRequested = false;
     bool skipHomingOnNextEntry = false;
+    bool idleHeld = false;            ///< lock and light timers held by SF_C with auto-close on
 
-    // Timing (ms since boot)
-    int64_t lastStartMs = 0;
-    int64_t lastStopMs = 0;
-    AutoCloseTimer autoCloseTimer;
-    int64_t simOpenClosedSinceMs = -1;        ///< -1 = not set
+    // Timers: each sets Event::Timer when it runs out
+    EventTimer lockTimer;            ///< idle time after a stop before the lock engages (and the beacon pre-warns)
+    EventTimer lightTimer;           ///< passage light delay after a stop
+    EventTimer maxRunTimer;          ///< longest time one movement may run
+    EventTimer simOpenTimer;         ///< duration test: delay before the simulated open
+    EventTimer autoCloseTimer;       ///< auto-close delay; counts while auto-close is on and nothing blocks it
 
     // Task plumbing
     TaskHandle_t task = nullptr;

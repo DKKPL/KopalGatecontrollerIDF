@@ -2,14 +2,15 @@
 
 #include "config/advanced_settings.h"
 #include "esp_log.h"
-#include "event/event.h"
+#include "signals/signals.h"
 #include "hal_io/hal_io.h"
 #include "hal_motor/hal_motor.h"
 #include "motor_control/time_util.h"
 
 static const char* TAG = "safety";
 
-SafetyMonitor::SafetyMonitor(const Events& events, const AdvancedSettings& adv) : events(events), adv(adv)
+SafetyMonitor::SafetyMonitor(Events& events, const AdvancedSettings& adv)
+    : events(events), adv(adv), edgeClearTimer(events)
 {
 }
 
@@ -75,39 +76,27 @@ bool SafetyMonitor::pollSafetyEdge()
 
     // Not safe (wire open / fault): report triggered immediately.
     if (level != kEdgeOkHigh) {
-        stopEdgeClearTimer();
+        edgeClearTimer.stop();
         safetyEdgeTriggered = true;
         return safetyEdgeTriggered;
     }
 
     if (safetyEdgeTriggered) {
         // Was triggered: the edge must stay OK for SafetyEdgeWaitTime before we clear it.
-        startEdgeClearTimer();
-        if (nowMs() - edgeOkSinceMs >= static_cast<int64_t>(adv.getSafetyEdgeWaitTime()) * 1000) {
+        // The timer sets Event::Timer when the time is up, so the gate polls again then.
+        if (!edgeClearTimer.isRunning() && !edgeClearTimer.isDue()) {
+            edgeClearTimer.start(static_cast<uint32_t>(adv.getSafetyEdgeWaitTime()) * 1000);
+        }
+        if (edgeClearTimer.isDue()) {
             safetyEdgeTriggered = false;
-            stopEdgeClearTimer();
+            edgeClearTimer.stop();
         }
     } else {
         // Already safe and stable.
-        stopEdgeClearTimer();
+        edgeClearTimer.stop();
         safetyEdgeTriggered = false;
     }
     return safetyEdgeTriggered;
-}
-
-void SafetyMonitor::startEdgeClearTimer()
-{
-    if (edgeOkSinceMs < 0) {
-        edgeOkSinceMs = nowMs();
-    }
-}
-
-// OnSafetyEdgeTimerExpired: no equivalent.
-// pollSafetyEdge() checks nowMs() - edgeOkSinceMs instead of counting 1 s ticks.
-
-void SafetyMonitor::stopEdgeClearTimer()
-{
-    edgeOkSinceMs = -1;
 }
 
 void SafetyActions::setWaitHandler(std::function<void()> handler)

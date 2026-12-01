@@ -4,7 +4,7 @@
 #include "config/config_storage.h"
 #include "config/teach_settings.h"
 #include "esp_log.h"
-#include "event/event.h"
+#include "signals/signals.h"
 #include "hal_io/hal_io.h"
 #include "hal_motor/hal_motor.h"
 #include "motor_control/time_util.h"

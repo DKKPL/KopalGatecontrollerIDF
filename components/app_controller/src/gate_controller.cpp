@@ -7,7 +7,7 @@
 #include "config/public_settings.h"
 #include "config/teach_settings.h"
 #include "esp_log.h"
-#include "event/event.h"
+#include "signals/signals.h"
 #include "hal_counter/hal_counter.h"
 #include "hal_io/hal_io.h"
 #include "hal_motor/hal_motor.h"
@@ -27,7 +27,8 @@ GateController::GateController(Io& io, Events& events, Motor& motor, Counter& co
                                TeachSettings& teach, ConfigStorage& store)
     : io(io), events(events), motor(motor), counter(counter), pub(pub), adv(adv), teach(teach), store(store),
       safety(events, adv), safetyActions(motor, io, safety, adv), commands(events), outputs(io, adv),
-      ramp(motor), teachSeq(*this)
+      ramp(motor), teachSeq(*this), lockTimer(events), lightTimer(events), maxRunTimer(events),
+      simOpenTimer(events), autoCloseTimer(events)
 {
     // New: blocking waits in these parts refresh the status first, so Modbus sees the outputs change.
     outputs.setWaitHandler([this] { publishStatus(); });
@@ -58,10 +59,8 @@ void GateController::setEntryPointHandler(std::function<void()> handler)
 
 void GateController::start()
 {
-    const int64_t now = nowMs();
-    lastStartMs = now;     // C#: DateTime.UtcNow at startup
-    lastStopMs = now;
-    lastUpdateMs = now;
+    lastUpdateMs = nowMs();
+    startIdleTimers();     // count the idle time from startup
 
     xTaskCreate(&GateController::taskEntry, "gate", kTaskStack, this, kTaskPriority, &task);
 }
@@ -211,11 +210,15 @@ void GateController::normalOperation()
         engageLockAfterMotorStop();
         passageLightOffAfterMotorStop();
 
-        // Reset the auto-close timer while SF_C is triggered.
-        if (commands.autoClose && !safety.closeOk()) {
-            lastStopMs = nowMs();
-            ESP_LOGD(TAG, "AutoClose timer reset due to SF_C trigger.");
+        // While auto-close is on and SF_C is triggered, the lock and light wait; they count again from when it clears.
+        const bool holdIdle = commands.autoClose && !safety.closeOk() && !moving;
+        if (holdIdle) {
+            lockTimer.stop();
+            lightTimer.stop();
+        } else if (idleHeld && !moving) {
+            startIdleTimers();
         }
+        idleHeld = holdIdle;
 
         updateAutoCloseTimer();
 
@@ -234,11 +237,11 @@ void GateController::normalOperation()
         ramp.tick();       // new: replaces RampUpThread / RampDownThread
         publishStatus();    // new: snapshot for Modbus / web
 
-        // Sleep until something new happens: 10 ms while the motor runs (ramp, speed zones, position),
-        // 100 ms while it is still (auto-close, lock, light and safety-edge timers).
+        // Sleep until something new happens: 10 ms while the motor runs (ramp, speed zones, position);
+        // while it is still, only an event wakes it (the timers set Event::Timer).
         // Presses still waiting for a state are left out of the mask, so they do not wake it again.
         const uint32_t waiting = events.get() & kStatePresses;
-        events.wait(kAllEvents & ~waiting, moving ? kPollIntervalMs : kIdleWaitMs);
+        events.wait(kAllEvents & ~waiting, moving ? kPollIntervalMs : Events::kWaitForever);
     }
 }
 
@@ -397,11 +400,11 @@ void GateController::stateClosingNormalStop()
 
     // Duration test: simulate an open command after the gate is completely closed
     if (adv.getSimOpenEnabled() && completeClose) {
-        if (simOpenClosedSinceMs < 0) {
-            simOpenClosedSinceMs = nowMs();
+        if (!simOpenTimer.isRunning() && !simOpenTimer.isDue()) {
+            simOpenTimer.start(static_cast<uint32_t>(adv.getSimOpenDelayS()) * 1000);
         }
-        if (secondsSince(simOpenClosedSinceMs) >= adv.getSimOpenDelayS()) {
-            simOpenClosedSinceMs = -1;
+        if (simOpenTimer.isDue()) {
+            simOpenTimer.stop();
             pedestrianMode = false;
             atPedestrianPosition = false;
             events.clear(Event::Open);
@@ -410,7 +413,7 @@ void GateController::stateClosingNormalStop()
             return;
         }
     } else {
-        simOpenClosedSinceMs = -1;
+        simOpenTimer.stop();
     }
 
     updateAutoCloseTimer();
@@ -418,7 +421,7 @@ void GateController::stateClosingNormalStop()
     // Auto-close
     if (commands.autoClose && safety.closeOk() && (checkPedestrianDirection() == 0 || lsoActivated) &&
         !events.getLevel(Level::OpenHeld) && !events.isSet(Event::Open) &&
-        autoCloseTimer.elapsed(nowMs(), pub.getAutoCloseDelay())) {
+        autoCloseTimer.isDue()) {
         if (events.getLevel(Level::PedestrianHeld)) {
             return;   // no auto-close while pedestrian is held
         }
@@ -599,7 +602,7 @@ void GateController::stateOpeningNormalStop()
 
     // Auto-close
     if (commands.autoClose && safety.closeOk() && (checkPedestrianDirection() == 0 || lsoActivated) &&
-        autoCloseTimer.elapsed(nowMs(), pub.getAutoCloseDelay()) &&
+        autoCloseTimer.isDue() &&
         !events.getLevel(Level::OpenHeld) && !events.isSet(Event::Open)) {
         if (events.getLevel(Level::PedestrianHeld)) {
             const int pedDir = checkPedestrianDirection();
@@ -857,7 +860,7 @@ void GateController::startMotor(Direction direction)
     if (outputs.isLocked()) {
         ESP_LOGI(TAG, "[StartMotor] Lock is engaged, unlocking...");
 
-        const bool preWarning = secondsSince(lastStopMs) > adv.getGateIdleLockTimeoutSeconds() || justClosed;
+        const bool preWarning = lockTimer.isDue() || justClosed;
         outputs.disengageLock(preWarning ? pub.getBeaconPreWarningTime() * 1000 : 0);
         if (preWarning) {
             justClosed = false;
@@ -884,7 +887,9 @@ void GateController::startMotor(Direction direction)
     ESP_LOGI(TAG, "Motor started.");
 
     // 7. State and timestamps
-    lastStartMs = nowMs();
+    lockTimer.stop();
+    lightTimer.stop();
+    maxRunTimer.start(static_cast<uint32_t>(adv.getMaxRunTime()) * 1000);
     moving = true;
 }
 
@@ -900,8 +905,9 @@ void GateController::stopMotor(bool forceStop)
     motor.setRun(false);
     motor.setSpeed(0.0f);
     motor.setTorque(adv.getTqSfty());
-    lastStopMs = nowMs();
-    autoCloseTimer.reset(lastStopMs);
+    maxRunTimer.stop();
+    startIdleTimers();
+    autoCloseTimer.start(static_cast<uint32_t>(pub.getAutoCloseDelay()) * 1000);
     moving = false;
 
     if (forceStop) {
@@ -915,7 +921,7 @@ void GateController::stopMotor(bool forceStop)
 // Movement took longer than the max run time: restart the state machine (skip re-homing).
 void GateController::checkMaxRunTimeExceeded()
 {
-    if (moving && secondsSince(lastStartMs) > adv.getMaxRunTime()) {
+    if (moving && maxRunTimer.isDue()) {
         ESP_LOGI(TAG, "[DEBUG] Max run time reached, requesting restart (no recursive EntryPoint call)");
         restartRequested = true;
         skipHomingOnNextEntry = true;
@@ -1177,13 +1183,23 @@ void GateController::updateAutoCloseTimer()
         (step == MainLoopStep::ClosingNormalStop || checkPedestrianDirection() == 0);
     const bool blocked = !safety.closeOk() || events.getLevel(Level::OpenHeld) ||
         events.isSet(Event::Open) || pedestrianBlocked;
-    autoCloseTimer.update(commands.autoClose, blocked, nowMs());
+    if (!commands.autoClose || blocked) {
+        autoCloseTimer.stop();   // counts again from the start once it is free
+    } else if (!autoCloseTimer.isRunning() && !autoCloseTimer.isDue()) {
+        autoCloseTimer.start(static_cast<uint32_t>(pub.getAutoCloseDelay()) * 1000);
+    }
+}
+
+void GateController::startIdleTimers()
+{
+    lockTimer.start(static_cast<uint32_t>(adv.getGateIdleLockTimeoutSeconds()) * 1000);
+    lightTimer.start(static_cast<uint32_t>(pub.getPassageLightDelay()) * 1000);
 }
 
 // Lock after the idle timeout, or straight away when fully closed.
 void GateController::engageLockAfterMotorStop()
 {
-    if ((secondsSince(lastStopMs) > adv.getGateIdleLockTimeoutSeconds() && !moving) ||
+    if ((lockTimer.isDue() && !moving) ||
         (step == MainLoopStep::ClosingNormalStop && completeClose)) {
         outputs.engageLock();
     }
@@ -1192,7 +1208,7 @@ void GateController::engageLockAfterMotorStop()
 void GateController::passageLightOffAfterMotorStop()
 {
     if (outputs.isPassageLightOn() && !moving &&
-        (secondsSince(lastStopMs) > pub.getPassageLightDelay() || completeClose)) {
+        (lightTimer.isDue() || completeClose)) {
         outputs.passageLightOff();
     }
 }
