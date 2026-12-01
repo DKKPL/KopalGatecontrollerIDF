@@ -88,6 +88,41 @@ void Motion::setTarget(int64_t target)
     this->target = target;
 }
 
+void Motion::readEncoder()
+{
+    // Read the count and set it back to 0.
+    const int32_t count = counter.takeCount();
+
+    const int64_t now = nowMs();
+    const int64_t dtMs = now - lastReadMs;
+    if (dtMs > 0) {
+        const float rotationsPerMs = static_cast<float>(count) / adv.getEncPpr() / static_cast<float>(dtMs);
+        rpm = std::fabs(rotationsPerMs * 60.0f * 1000.0f);
+    }
+    lastReadMs = now;
+
+    if (adv.getUseQuadratureEncoder()) {
+        // Signed count: positive = opening, negative = closing.
+        const int64_t delta = adv.getInvertEncoderCount() ? -count : count;
+        position += delta;
+        if (delta != 0) {
+            opening = delta > 0;   // no direction pin in quadrature mode
+        }
+    } else {
+        // Single pulse: the direction comes from the direction pin.
+        if (getOpening() ^ adv.getInvertEncoderCount()) {
+            position += count;
+        } else {
+            position -= count;
+        }
+    }
+}
+
+float Motion::getRpm() const
+{
+    return rpm;
+}
+
 bool Motion::getOpening() const
 {
     // Direction pin (only wired without the quadrature encoder): high = opening.

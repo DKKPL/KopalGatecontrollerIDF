@@ -100,7 +100,7 @@ void GateController::publishStatus()
     s.step = step;
     s.teachPhase = teachSeq.getPhase();
     s.position = motion.getPosition();
-    s.rpm = rpm;
+    s.rpm = motion.getRpm();
     s.speedDuty = motor.getSpeed();
     s.torqueDuty = motor.getTorque();
     s.moving = motion.getMoving();
@@ -179,7 +179,7 @@ void GateController::normalOperation()
 
         if (nowMs() - lastPrintMs >= 2000) {
             ESP_LOGD(TAG, "Status: counterTotal=%lld, torque=%.2f, speed (rpm)=%.2f, POS_O=%lld",
-                     static_cast<long long>(position), motor.getTorque(), rpm,
+                     static_cast<long long>(motion.getPosition()), motor.getTorque(), motion.getRpm(),
                      static_cast<long long>(teach.getPosO()));
             lastPrintMs = nowMs();
         }
