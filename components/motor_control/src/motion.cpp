@@ -31,15 +31,12 @@ void Motion::start(Direction direction, Profile profile, int64_t target)
     closing = direction == Direction::Close;
     ramp.clear();   // every movement starts from a clean ramp
     trace.reset();
-    loggedLowSpeed = false;
+    loggedLowSpeedClosing = false;
+    loggedLowSpeedOpening = false;
     lastReadMs = nowMs();
-
-    // A close that starts in the torque zone gets full torque for a moment to get the gate going.
-    zoneStartMs = (profile == Profile::Normal && closing && inTorqueZone()) ? nowMs() : -1;
 
     motor.setDirection(direction);
     updateSpeed();
-    updateTorque();
     motor.setRun(true);
     moving = true;
     tickTimer.startPeriodic(kTickMs);
@@ -116,6 +113,79 @@ void Motion::readEncoder()
             position -= count;
         }
     }
+}
+
+void Motion::updateSpeed()
+{
+    const bool pedestrianMode = target != kNoTarget;
+
+    switch (profile) {
+    case Profile::Teach:
+        // Teach / homing: slow teach speed and the low safety torque.
+        motor.setSpeed(static_cast<float>(adv.getSpdTch()));
+        motor.setTorque(adv.getTqSfty());
+        break;
+
+    case Profile::Opening:
+        // Near the end (APP_O pulses before fully open, or before the pedestrian position): slow down.
+        // Otherwise: ramp up to the fast opening speed.
+        if (position >= openPosition - adv.getAppOPulses() ||
+            (pedestrianMode && position >= target - adv.getAppOPulses())) {
+            if (!loggedLowSpeedOpening) {
+                loggedLowSpeedOpening = true;
+                ESP_LOGI(TAG, "[SPEED] Opening low speed activated: counterTotal=%lld, APP_O_Pulses=%d, POS_O=%lld",
+                         static_cast<long long>(position), adv.getAppOPulses(),
+                         static_cast<long long>(openPosition));
+            }
+            ramp.tryStartDown(adv.getSpdLoO(), adv.getDecO());
+        } else {
+            ramp.tryStartUp(adv.getSpdHiO(), adv.getAccO());
+        }
+        motor.setTorque(adv.getTqOps());   // opening always uses normal torque
+        break;
+
+    case Profile::Closing:
+        // Near the end (APP_C pulses before fully closed, or before the pedestrian position): slow down.
+        // Otherwise: ramp up to the fast closing speed.
+        if (position <= adv.getAppCPulses() ||
+            (pedestrianMode && position <= target + adv.getAppCPulses())) {
+            if (!loggedLowSpeedClosing) {
+                loggedLowSpeedClosing = true;
+                ESP_LOGI(TAG, "[SPEED] Closing low speed activated: counterTotal=%lld, APP_C_Pulses=%d",
+                         static_cast<long long>(position), adv.getAppCPulses());
+            }
+            ramp.tryStartDown(adv.getSpdLoC(), adv.getDecC());
+        } else {
+            ramp.tryStartUp(adv.getSpdHiC(), adv.getAccC());
+        }
+
+        // Torque safety zone near closed (between TQ_STFY_ZONE_STOP and _STRT): low torque, so the gate pushes softly.
+        if (position <= adv.getTqSftyZoneStrtPulses() && position >= adv.getTqSftyZoneStopPulses()) {
+            if (lastProfile != Profile::Closing) {
+                // The close starts inside the zone: normal torque for 1.5 s to get the gate moving.
+                motor.setTorque(adv.getTqOps());
+                safetyZoneStartMs = nowMs();   // sftyZoneStopWatch.Restart()
+            } else if (safetyZoneStartMs >= 0 && nowMs() - safetyZoneStartMs <= 1500) {
+                // Still within those 1.5 s: keep normal torque.
+                motor.setTorque(adv.getTqOps());
+            } else {
+                // Entered the zone while moving, or the 1.5 s are over: low safety torque.
+                motor.setTorque(adv.getTqSfty());
+                safetyZoneStartMs = -1;        // Stop() + Reset()
+            }
+        } else {
+            motor.setTorque(adv.getTqOps());   // outside the zone: normal torque
+        }
+        break;
+
+    default:
+        // Any other step: fixed slow speed and the low safety torque.
+        motor.setSpeed(0.41176f);
+        motor.setTorque(adv.getTqSfty());
+        break;
+    }
+
+    lastProfile = profile;   // lets the next call see whether a close just started
 }
 
 float Motion::getRpm() const

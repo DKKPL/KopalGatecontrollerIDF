@@ -143,11 +143,6 @@ private:
      */
     void stopMotor(bool forceStop = false);
     /**
-     * @brief Pick speed and torque for the current state and position: ramp up, slow down near
-     *        the end, extra torque zone near closed (was SetMotorSpeed).
-     */
-    void setMotorSpeed();
-    /**
      * @brief Restart the state machine when a movement takes longer than the max run time (was CheckOpsLimitReached).
      */
     void checkMaxRunTimeExceeded();
@@ -268,10 +263,6 @@ private:
     int64_t position = 0;                     ///< pulses, 0 = closed
     float rpm = 0.0f;
     int64_t lastUpdateMs = 0;
-    MainLoopStep lastMotorSpeedStep = MainLoopStep::Teach;
-    int64_t safetyZoneStartMs = -1;           ///< -1 = not running
-    bool loggedLowSpeedClosing = false;
-    bool loggedLowSpeedOpening = false;
 
     // State machine
     MainLoopStep step = MainLoopStep::Teach;

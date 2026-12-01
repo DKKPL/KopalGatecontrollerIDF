@@ -309,9 +309,8 @@ void GateController::stateClosing()
         }
     }
 
-    // 4. Set motor speed and start closing
+    // 4. Start closing (Motion keeps the speed up to date)
     startMotor(Direction::Close);
-    setMotorSpeed();
 
     // 5. Pedestrian mode handling
     if (events.isSet(Event::Pedestrian)) {
@@ -524,9 +523,8 @@ void GateController::stateOpening()
         }
     }
 
-    // 4. Set motor speed and start opening
+    // 4. Start opening (Motion keeps the speed up to date)
     startMotor(Direction::Open);
-    setMotorSpeed();
 
     // 5. Pedestrian mode handling
     if (events.isSet(Event::Pedestrian)) {
@@ -864,11 +862,16 @@ void GateController::startMotor(Direction direction)
         }
     }
 
-    // 4. Start the movement: speed zones only while opening or closing, else the slow teach speed
-    const bool normal = step == MainLoopStep::Opening || step == MainLoopStep::Closing;
+    // 4. Start the movement with the speed profile of this state
+    Motion::Profile profile = Motion::Profile::Slow;
+    switch (step) {
+    case MainLoopStep::Teach:   profile = Motion::Profile::Teach; break;
+    case MainLoopStep::Opening: profile = Motion::Profile::Opening; break;
+    case MainLoopStep::Closing: profile = Motion::Profile::Closing; break;
+    default: break;
+    }
     motion.setOpenPosition(teach.getPosO());
-    motion.start(direction, normal ? Motion::Profile::Normal : Motion::Profile::Teach,
-                 pedestrianMode ? pedestrianPulses() : Motion::kNoTarget);
+    motion.start(direction, profile, pedestrianMode ? pedestrianPulses() : Motion::kNoTarget);
     ESP_LOGI(TAG, "Motor started.");
 
     // 5. Timers
@@ -906,77 +909,6 @@ void GateController::checkMaxRunTimeExceeded()
         restartRequested = true;
         skipHomingOnNextEntry = true;
     }
-}
-
-void GateController::setMotorSpeed()
-{
-    switch (step) {
-    case MainLoopStep::Teach:
-        // Teach / homing: slow teach speed and the low safety torque.
-        motor.setSpeed(static_cast<float>(adv.getSpdTch()));
-        motor.setTorque(adv.getTqSfty());
-        break;
-
-    case MainLoopStep::Opening:
-        // Near the end (APP_O pulses before fully open, or before the pedestrian position): slow down.
-        // Otherwise: ramp up to the fast opening speed.
-        if (position >= teach.getPosO() - adv.getAppOPulses() ||
-            (pedestrianMode && position >= pedestrianPulses() - adv.getAppOPulses())) {
-            if (!loggedLowSpeedOpening) {
-                loggedLowSpeedOpening = true;
-                ESP_LOGI(TAG, "[SPEED] Opening low speed activated: counterTotal=%lld, APP_O_Pulses=%d, POS_O=%lld",
-                         static_cast<long long>(position), adv.getAppOPulses(),
-                         static_cast<long long>(teach.getPosO()));
-            }
-            ramp.tryStartDown(adv.getSpdLoO(), adv.getDecO());
-        } else {
-            ramp.tryStartUp(adv.getSpdHiO(), adv.getAccO());
-        }
-        motor.setTorque(adv.getTqOps());   // opening always uses normal torque
-        break;
-
-    case MainLoopStep::Closing:
-        // Near the end (APP_C pulses before fully closed, or before the pedestrian position): slow down.
-        // Otherwise: ramp up to the fast closing speed.
-        if (position <= adv.getAppCPulses() ||
-            (pedestrianMode && position <= pedestrianPulses() + adv.getAppCPulses())) {
-            if (!loggedLowSpeedClosing) {
-                loggedLowSpeedClosing = true;
-                ESP_LOGI(TAG, "[SPEED] Closing low speed activated: counterTotal=%lld, APP_C_Pulses=%d",
-                         static_cast<long long>(position), adv.getAppCPulses());
-            }
-            ramp.tryStartDown(adv.getSpdLoC(), adv.getDecC());
-        } else {
-            ramp.tryStartUp(adv.getSpdHiC(), adv.getAccC());
-        }
-
-        // Torque safety zone near closed (between TQ_STFY_ZONE_STOP and _STRT): low torque, so the gate pushes softly.
-        if (position <= adv.getTqSftyZoneStrtPulses() && position >= adv.getTqSftyZoneStopPulses()) {
-            if (lastMotorSpeedStep != MainLoopStep::Closing) {
-                // The close starts inside the zone: normal torque for 1.5 s to get the gate moving.
-                motor.setTorque(adv.getTqOps());
-                safetyZoneStartMs = nowMs();   // sftyZoneStopWatch.Restart()
-            } else if (safetyZoneStartMs >= 0 && nowMs() - safetyZoneStartMs <= 1500) {
-                // Still within those 1.5 s: keep normal torque.
-                motor.setTorque(adv.getTqOps());
-            } else {
-                // Entered the zone while moving, or the 1.5 s are over: low safety torque.
-                motor.setTorque(adv.getTqSfty());
-                safetyZoneStartMs = -1;        // Stop() + Reset()
-            }
-        } else {
-            motor.setTorque(adv.getTqOps());   // outside the zone: normal torque
-        }
-        break;
-
-    default:
-        // Any other step: fixed slow speed and the low safety torque.
-        motor.setSpeed(0.41176f);
-        motor.setTorque(adv.getTqSfty());
-        break;
-    }
-
-    lastMotorSpeedStep = step;   // lets the next call see whether a close just started
 }
 
 int GateController::updatePositionAndRpm(bool updateRpm, bool updatePosition)

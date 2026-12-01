@@ -20,9 +20,10 @@ enum class Direction : uint8_t;
 class Motion {
 public:
     /**
-     * @brief How to drive: Normal uses the speed zones, Teach the slow teach speed.
+     * @brief How to drive, picked from the gate state: speed zones while opening or closing,
+     *        the teach speed in teach, a fixed slow speed in any other state.
      */
-    enum class Profile : uint8_t { Normal, Teach };
+    enum class Profile : uint8_t { Teach, Opening, Closing, Slow };
 
     /**
      * @brief start(): no target, run until the gate stops it (limit switch, safety, ...).
@@ -70,24 +71,16 @@ public:
 
 private:
     static constexpr uint32_t kTickMs = 10;        ///< time between two beats
-    static constexpr int64_t kZoneBoostMs = 1500;  ///< full torque when a close starts in the torque zone
 
     /**
      * @brief Read the encoder: position, rpm and (quadrature) the actual direction (was UpdatePositionAndRpm).
      */
     void readEncoder();
     /**
-     * @brief Slow down near the end or the target, else ramp up (was SetMotorSpeed).
+     * @brief Pick speed and torque for the profile and position: ramp up, slow down near the end,
+     *        low torque zone near closed (was GateController::setMotorSpeed).
      */
     void updateSpeed();
-    /**
-     * @brief Closing in the torque zone near closed: low torque, after a short boost when the close starts there.
-     */
-    void updateTorque();
-    /**
-     * @brief True when the position is in the torque zone near closed.
-     */
-    bool inTorqueZone() const;
     /**
      * @brief True when the position passed the target in the moving direction.
      */
@@ -101,7 +94,7 @@ private:
     MoveTrace trace;
     EventTimer tickTimer;              ///< repeating, sets Event::Tick while moving
 
-    Profile profile = Profile::Normal;
+    Profile profile = Profile::Slow;
     bool closing = false;              ///< commanded direction
     bool moving = false;
     bool opening = false;              ///< actual direction from the quadrature encoder
@@ -110,8 +103,10 @@ private:
     int64_t target = kNoTarget;
     float rpm = 0.0f;
     int64_t lastReadMs = 0;
-    int64_t zoneStartMs = -1;          ///< start of the torque boost, -1 = no boost
-    bool loggedLowSpeed = false;       ///< slow zone already logged for this movement
+    Profile lastProfile = Profile::Teach;   ///< profile of the last updateSpeed() (kept across stops)
+    int64_t safetyZoneStartMs = -1;    ///< start of the 1.5 s full torque in the zone, -1 = not running
+    bool loggedLowSpeedClosing = false;
+    bool loggedLowSpeedOpening = false;
 };
 
 #endif // MOTOR_CONTROL_MOTION_H
