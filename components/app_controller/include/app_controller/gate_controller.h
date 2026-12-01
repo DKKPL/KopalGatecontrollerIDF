@@ -268,7 +268,6 @@ private:
     int64_t position = 0;                     ///< pulses, 0 = closed
     float rpm = 0.0f;
     int64_t lastUpdateMs = 0;
-    bool actualDirectionOpening = false;
     MainLoopStep lastMotorSpeedStep = MainLoopStep::Teach;
     int64_t safetyZoneStartMs = -1;           ///< -1 = not running
     bool loggedLowSpeedClosing = false;

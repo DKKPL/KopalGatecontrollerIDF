@@ -87,3 +87,12 @@ void Motion::setTarget(int64_t target)
 {
     this->target = target;
 }
+
+bool Motion::getOpening() const
+{
+    // Direction pin (only wired without the quadrature encoder): high = opening.
+    if (io.hasFeedbackDirection()) {
+        return io.isHigh(Input::FeedbackDirection);
+    }
+    return opening;
+}

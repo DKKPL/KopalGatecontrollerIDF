@@ -114,7 +114,7 @@ void GateController::publishStatus()
     s.photocellTriggered = safety.isPhotocellTriggered();
     s.safetyEdgeTriggered = safety.isSafetyEdgeTriggered();
     s.torqueLimitTriggered = safety.isTorqueLimitTriggered();
-    s.actualDirectionOpening = actualDirectionOpening;
+    s.actualDirectionOpening = motion.getOpening();
     s.lsoActivated = lsoActivated;
     s.lscActivated = lscActivated;
 
@@ -159,22 +159,12 @@ void GateController::run()
 void GateController::normalOperation()
 {
     int64_t lastPrintMs = 0;
-    bool lastDirectionHigh = io.hasFeedbackDirection() ? io.isHigh(Input::FeedbackDirection) : false;
 
     // Presses during teach or homing are not commands (the old polling did not see them either).
     events.clearMask(kAllEvents & ~Events::bit(Event::ApplySettings));
 
     // Main operation loop: read inputs, update state, dispatch the state handler, sleep until an event.
     while (!restartRequested) {
-        // Direction pin (only wired when the quadrature encoder is not used).
-        if (io.hasFeedbackDirection()) {
-            const bool directionHigh = io.isHigh(Input::FeedbackDirection);
-            if (directionHigh != lastDirectionHigh) {
-                actualDirectionOpening = directionHigh;   // high = opening, same as backtrack (C# read low = opening)
-                lastDirectionHigh = directionHigh;
-            }
-        }
-
         if (motion.getMoving()) {
             updatePositionAndRpm();
 
@@ -204,7 +194,7 @@ void GateController::normalOperation()
 
         safety.pollPhotocell();
         safety.pollSafetyEdge();
-        safetyActions.handleSafetyEdgeIfNeeded(adv.getBtAftSe(), interruptedMovement(), actualDirectionOpening);
+        safetyActions.handleSafetyEdgeIfNeeded(adv.getBtAftSe(), interruptedMovement(), motion.getOpening());
         safety.pollTorqueLimit();
 
         engageLockAfterMotorStop();
@@ -371,7 +361,7 @@ void GateController::stateClosingNormalStop()
         // LSC reached: stop and clear the torque alarm, then handle buttons below
         motor.setRun(false);
         motor.setSpeed(0.0f);
-        safetyActions.resetTorqueLimitIfTriggered(false, interruptedMovement(), actualDirectionOpening);
+        safetyActions.resetTorqueLimitIfTriggered(false, interruptedMovement(), motion.getOpening());
     } else if (!lscActivated && completeClose) {
         // Marked complete but LSC not reached: push with extra force
         motor.setSpeed(static_cast<float>(adv.getSpdExtForce()));
@@ -379,7 +369,7 @@ void GateController::stateClosingNormalStop()
         motor.setDirection(Direction::Close);
         motor.setRun(true);
         ESP_LOGD(TAG, "[EXTRA FORCE] SPD_EXT_FORCE: %.2f", adv.getSpdExtForce());
-        safetyActions.resetTorqueLimitIfTriggered(false, interruptedMovement(), actualDirectionOpening);
+        safetyActions.resetTorqueLimitIfTriggered(false, interruptedMovement(), motion.getOpening());
         return;
     }
 
@@ -573,7 +563,7 @@ void GateController::stateOpeningNormalStop()
         // LSO reached: stop and clear the torque alarm, then handle buttons below
         motor.setRun(false);
         motor.setSpeed(0.0f);
-        safetyActions.resetTorqueLimitIfTriggered(false, interruptedMovement(), actualDirectionOpening);
+        safetyActions.resetTorqueLimitIfTriggered(false, interruptedMovement(), motion.getOpening());
     } else if (!lsoActivated && completeOpen) {
         // Marked complete but LSO not reached: push with extra force
         motor.setSpeed(static_cast<float>(adv.getSpdExtForce()));
@@ -581,7 +571,7 @@ void GateController::stateOpeningNormalStop()
         motor.setDirection(Direction::Open);
         motor.setRun(true);
         ESP_LOGD(TAG, "[EXTRA FORCE] SPD_EXT_FORCE: %.2f", adv.getSpdExtForce());
-        safetyActions.resetTorqueLimitIfTriggered(false, interruptedMovement(), actualDirectionOpening);
+        safetyActions.resetTorqueLimitIfTriggered(false, interruptedMovement(), motion.getOpening());
         return;
     }
 
@@ -689,7 +679,7 @@ void GateController::stateSafetyCloseAfterClosing()
         ESP_LOGI(TAG, "Safety retry count: %d/%d", torqueRetryCounter, adv.getTorqueRetryMaxCount());
 
         // Always perform the reset/backtrack, even on the last retry
-        safetyActions.resetTorqueLimitIfTriggered(adv.getBtAftTqLmt(), interruptedMovement(), actualDirectionOpening);
+        safetyActions.resetTorqueLimitIfTriggered(adv.getBtAftTqLmt(), interruptedMovement(), motion.getOpening());
 
         if (torqueRetryCounter > adv.getTorqueRetryMaxCount()) {
             ESP_LOGI(TAG, "Safety retry max reached. Stopping further retries.");
@@ -721,7 +711,7 @@ void GateController::stateSafetyOpenAfterOpening()
         ++torqueRetryCounter;
         ESP_LOGI(TAG, "Safety retry count: %d/%d", torqueRetryCounter, adv.getTorqueRetryMaxCount());
 
-        safetyActions.resetTorqueLimitIfTriggered(adv.getBtAftTqLmt(), interruptedMovement(), actualDirectionOpening);
+        safetyActions.resetTorqueLimitIfTriggered(adv.getBtAftTqLmt(), interruptedMovement(), motion.getOpening());
 
         if (torqueRetryCounter > adv.getTorqueRetryMaxCount()) {
             ESP_LOGI(TAG, "Safety retry max reached. Stopping further retries.");
@@ -1120,7 +1110,7 @@ void GateController::pollSafetyInputs()
 {
     safety.pollPhotocell();
     safety.pollSafetyEdge();
-    safetyActions.resetTorqueLimitIfTriggered(true, interruptedMovement(), actualDirectionOpening);   // no-op when not triggered
+    safetyActions.resetTorqueLimitIfTriggered(true, interruptedMovement(), motion.getOpening());   // no-op when not triggered
     safety.pollTorqueLimit();
 }
 
