@@ -67,3 +67,13 @@ bool Motion::getMoving() const
 {
     return moving;
 }
+
+void Motion::setPosition(int64_t position)
+{
+    this->position = position;
+}
+
+int64_t Motion::getPosition() const
+{
+    return position;
+}

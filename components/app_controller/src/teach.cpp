@@ -65,14 +65,14 @@ void TeachSequence::run()
                 g.isLscActivated();
 
                 if (nowMs() - lastPrintCloseMs >= 1000) {
-                    ESP_LOGD(TAG, "[TEACH] Closing: counterTotal=%lld", static_cast<long long>(g.position));
+                    ESP_LOGD(TAG, "[TEACH] Closing: counterTotal=%lld", static_cast<long long>(g.motion.getPosition()));
                     lastPrintCloseMs = nowMs();
                 }
 
                 if (g.lscActivated) {
                     g.stopMotor();
                     phase = TeachPhase::OpenToLimit;
-                    g.position = 0;
+                    g.motion.setPosition(0);
                     g.lscActivated = false;
                     break;
                 }
@@ -95,7 +95,7 @@ void TeachSequence::run()
                 g.isLsoActivated();
 
                 if (nowMs() - lastPrintOpenMs >= 1000) {
-                    ESP_LOGD(TAG, "[TEACH] Opening: counterTotal=%lld", static_cast<long long>(g.position));
+                    ESP_LOGD(TAG, "[TEACH] Opening: counterTotal=%lld", static_cast<long long>(g.motion.getPosition()));
                     lastPrintOpenMs = nowMs();
                 }
 
@@ -111,8 +111,8 @@ void TeachSequence::run()
             break;
 
         case TeachPhase::SavePosition:   // save the open position
-            g.teach.setPosO(g.position);
-            g.teach.setPosA(g.position);
+            g.teach.setPosO(g.motion.getPosition());
+            g.teach.setPosA(g.motion.getPosition());
             g.store.saveTeach(g.teach);
             ESP_LOGI(TAG, "Teaching complete. POS_O = %lld", static_cast<long long>(g.teach.getPosO()));
             phase = TeachPhase::Done;
@@ -136,11 +136,11 @@ void TeachSequence::reestablishGatePosition()
     const bool atClose = g.events.getLevel(Level::Lsc);
 
     if (atOpen) {
-        g.position = g.teach.getPosO();
+        g.motion.setPosition(g.teach.getPosO());
         ESP_LOGI(TAG, "Gate detected at open limit. Setting counterTotal = POS_O.");
         g.setMainLoopStep(MainLoopStep::Closing, "Closing after power-up");
     } else if (atClose) {
-        g.position = 0;
+        g.motion.setPosition(0);
         ESP_LOGI(TAG, "Gate detected at close limit. Setting counterTotal = 0.");
         g.setMainLoopStep(MainLoopStep::ClosingNormalStop, "Position close after power-up");
         g.closeAfterTeach = true;
@@ -158,7 +158,7 @@ void TeachSequence::reestablishGatePosition()
             sleepMs(kPollIntervalMs);
         }
         g.stopMotor();
-        g.position = 0;
+        g.motion.setPosition(0);
         ESP_LOGI(TAG, "Homing complete. Gate at close limit.");
         g.closeAfterTeach = true;
         g.setMainLoopStep(MainLoopStep::ClosingNormalStop, "Homing complete, at close limit");

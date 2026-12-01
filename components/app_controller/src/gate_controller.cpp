@@ -99,7 +99,7 @@ void GateController::publishStatus()
     GateStatus s;
     s.step = step;
     s.teachPhase = teachSeq.getPhase();
-    s.position = position;
+    s.position = motion.getPosition();
     s.rpm = rpm;
     s.speedDuty = motor.getSpeed();
     s.torqueDuty = motor.getTorque();
@@ -292,7 +292,7 @@ void GateController::stateClosing()
         events.clear(Event::Open);
         events.clear(Event::Osc);
         if (lscActivated) {
-            position = 0;
+            motion.setPosition(0);
         }
         setMainLoopStep(MainLoopStep::ClosingNormalStop, "Stop/limit triggered during closing");
         adv.increaseStopCount();
@@ -305,12 +305,12 @@ void GateController::stateClosing()
         completeOpen = false;
         lsoActivated = false;
         teach.setPosA(teach.getPosO());
-        position = teach.getPosO();
+        motion.setPosition(teach.getPosO());
     }
 
     // Pedestrian: always stop at the pedestrian opening
     if (pedestrianMode) {
-        const int64_t distanceToPedes = position - pedestrianPulses();
+        const int64_t distanceToPedes = motion.getPosition() - pedestrianPulses();
         if (distanceToPedes <= 0) {
             pedestrianMode = false;
             atPedestrianPosition = true;
@@ -519,12 +519,12 @@ void GateController::stateOpening()
         completeClose = false;
         lscActivated = false;
         teach.setPosA(0);
-        position = 0;
+        motion.setPosition(0);
     }
 
     // Pedestrian: always stop at the pedestrian opening
     if (pedestrianMode) {
-        const int64_t distanceToPedes = position - pedestrianPulses();
+        const int64_t distanceToPedes = motion.getPosition() - pedestrianPulses();
         if (distanceToPedes >= 0) {
             pedestrianMode = false;
             atPedestrianPosition = true;
@@ -1030,7 +1030,7 @@ int GateController::updatePositionAndRpm(bool updateRpm, bool updatePosition)
     }
 
     if (pedestrianMode) {
-        const int64_t distanceToPedes = position - pedestrianPulses();
+        const int64_t distanceToPedes = motion.getPosition() - pedestrianPulses();
         if (step == MainLoopStep::Closing && distanceToPedes <= 0) {
             pedestrianMode = false;
             atPedestrianPosition = true;
@@ -1052,7 +1052,7 @@ bool GateController::isLsoActivated()
     if (activated) {
         lsoActivatedLatched = true;
         if (teach.getPosO() > 0) {
-            position = teach.getPosO();
+            motion.setPosition(teach.getPosO());
         }
     }
     return lsoActivated = activated;
@@ -1063,7 +1063,7 @@ bool GateController::isLscActivated()
     const bool activated = events.getLevel(Level::Lsc);
     if (activated) {
         lscActivatedLatched = true;
-        position = 0;
+        motion.setPosition(0);
     }
     return lscActivated = activated;
 }
@@ -1077,7 +1077,7 @@ int64_t GateController::pedestrianPulses() const
 // 1 = close to the pedestrian position, -1 = open to it, 0 = already there (within the margin).
 int GateController::checkPedestrianDirection() const
 {
-    const int64_t distanceToPedes = position - pedestrianPulses();
+    const int64_t distanceToPedes = motion.getPosition() - pedestrianPulses();
     const double margin = adv.getPedesPosMarginPulses();
 
     if (distanceToPedes > 0 && distanceToPedes - margin > 0) {
@@ -1093,12 +1093,13 @@ int GateController::checkPedestrianDirection() const
 bool GateController::checkPedestrianZone() const
 {
     const double upperBound = pedestrianPulses() + adv.getPedesPosMarginPulses();
+    const int64_t position = motion.getPosition();
     return position >= 0 && position <= upperBound;
 }
 
 bool GateController::isInPedestrianArea() const
 {
-    const int64_t distance = position - pedestrianPulses();
+    const int64_t distance = motion.getPosition() - pedestrianPulses();
     const double margin = adv.getPedesPosMarginPulses();
     return distance >= -margin && distance <= margin;
 }
