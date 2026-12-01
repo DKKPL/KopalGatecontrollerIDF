@@ -125,7 +125,7 @@ void TeachSequence::run()
 
     // After teach, close for normal operation.
     g.closeAfterTeach = true;
-    g.setMainLoopStep(MainLoopStep::Closing, "Teach completed");
+    g.goTo(MainLoopStep::Closing, "Teach completed");
 }
 
 void TeachSequence::reestablishGatePosition()
@@ -138,11 +138,11 @@ void TeachSequence::reestablishGatePosition()
     if (atOpen) {
         g.motion.setPosition(g.teach.getPosO());
         ESP_LOGI(TAG, "Gate detected at open limit. Setting counterTotal = POS_O.");
-        g.setMainLoopStep(MainLoopStep::Closing, "Closing after power-up");
+        g.goTo(MainLoopStep::Closing, "Closing after power-up");
     } else if (atClose) {
         g.motion.setPosition(0);
         ESP_LOGI(TAG, "Gate detected at close limit. Setting counterTotal = 0.");
-        g.setMainLoopStep(MainLoopStep::ClosingNormalStop, "Position close after power-up");
+        g.goTo(MainLoopStep::ClosingNormalStop, "Position close after power-up");
         g.closeAfterTeach = true;
     } else {
         // Unknown position: close to LSC with all safeties active (blocks until there).
@@ -161,7 +161,7 @@ void TeachSequence::reestablishGatePosition()
         g.motion.setPosition(0);
         ESP_LOGI(TAG, "Homing complete. Gate at close limit.");
         g.closeAfterTeach = true;
-        g.setMainLoopStep(MainLoopStep::ClosingNormalStop, "Homing complete, at close limit");
+        g.goTo(MainLoopStep::ClosingNormalStop, "Homing complete, at close limit");
     }
 }
 

@@ -139,12 +139,12 @@ void GateController::run()
             stopMotor();
 
             if (step == MainLoopStep::Opening) {
-                setMainLoopStep(MainLoopStep::OpeningNormalStop, "Max run time restart");
+                goTo(MainLoopStep::OpeningNormalStop, "Max run time restart");
             } else if (step == MainLoopStep::Closing) {
-                setMainLoopStep(MainLoopStep::ClosingNormalStop, "Max run time restart");
+                goTo(MainLoopStep::ClosingNormalStop, "Max run time restart");
             }
         } else {
-            setMainLoopStep(MainLoopStep::Teach, "EntryPoint initialization");
+            goTo(MainLoopStep::Teach, "EntryPoint initialization");
             teachSeq.run();
         }
 
@@ -299,11 +299,11 @@ void GateController::runClosing()
             events.set(Event::Pedestrian);
             atPedestrianPosition = false;
         }
-        setMainLoopStep(MainLoopStep::SafetyCloseAfterClosing, "Safety triggered during closing");
+        goTo(MainLoopStep::SafetyCloseAfterClosing, "Safety triggered during closing");
         return;
     } else if (!safety.edgeOk()) {
         ESP_LOGI(TAG, "Safety triggered: SF_O_C()");
-        setMainLoopStep(MainLoopStep::SafetyOpenCloseAfterClosing, "Safety triggered during closing");
+        goTo(MainLoopStep::SafetyOpenCloseAfterClosing, "Safety triggered during closing");
         return;
     }
 
@@ -315,7 +315,7 @@ void GateController::runClosing()
         if (lscActivated) {
             motion.setPosition(0);
         }
-        setMainLoopStep(MainLoopStep::ClosingNormalStop, "Stop/limit triggered during closing");
+        goTo(MainLoopStep::ClosingNormalStop, "Stop/limit triggered during closing");
         adv.increaseStopCount();
         stopCountSaved = false;
         return;
@@ -335,7 +335,7 @@ void GateController::runClosing()
         if (distanceToPedes <= 0) {
             pedestrianMode = false;
             atPedestrianPosition = true;
-            setMainLoopStep(MainLoopStep::ClosingNormalStop, "Pedestrian hold: reached pedestrian opening");
+            goTo(MainLoopStep::ClosingNormalStop, "Pedestrian hold: reached pedestrian opening");
             return;
         }
     }
@@ -350,15 +350,15 @@ void GateController::runClosing()
             pedestrianMode = true;
             motion.setTarget(pedestrianPulses());
             events.clear(Event::Pedestrian);
-            setMainLoopStep(MainLoopStep::Closing, "Pedestrian mode closing");
+            goTo(MainLoopStep::Closing, "Pedestrian mode closing");
             break;
         case 0:    // close gate completely
             events.clear(Event::Pedestrian);
-            setMainLoopStep(MainLoopStep::ClosingNormalStop, "Pedestrian mode closing complete");
+            goTo(MainLoopStep::ClosingNormalStop, "Pedestrian mode closing complete");
             break;
         case -1:   // open gate to pedestrian (both flags stay set, stateClosingNormalStop() uses them)
             pedestrianMode = true;
-            setMainLoopStep(MainLoopStep::ClosingNormalStop, "Pedestrian mode opening");
+            goTo(MainLoopStep::ClosingNormalStop, "Pedestrian mode opening");
             break;
         }
     }
@@ -437,7 +437,7 @@ void GateController::runClosingNormalStop()
             atPedestrianPosition = false;
             events.clear(Event::Open);
             events.clear(Event::Osc);   // open wins, drop any pending OSC
-            setMainLoopStep(MainLoopStep::Opening, "Simulated open command (duration test)");
+            goTo(MainLoopStep::Opening, "Simulated open command (duration test)");
             return;
         }
     } else {
@@ -454,7 +454,7 @@ void GateController::runClosingNormalStop()
             return;   // no auto-close while pedestrian is held
         }
         events.clear(Event::Osc);
-        setMainLoopStep(MainLoopStep::Closing, "Auto-close triggered");
+        goTo(MainLoopStep::Closing, "Auto-close triggered");
         return;
     }
 
@@ -469,7 +469,7 @@ void GateController::runClosingNormalStop()
             if (checkPedestrianDirection() == -1 && events.getLevel(Level::PedestrianHeld)) {
                 pedestrianMode = true;
             }
-            setMainLoopStep(MainLoopStep::Opening, "Open button pressed");
+            goTo(MainLoopStep::Opening, "Open button pressed");
         }
         return;
     }
@@ -486,7 +486,7 @@ void GateController::runClosingNormalStop()
             if (checkPedestrianDirection() == 1 && events.getLevel(Level::PedestrianHeld)) {
                 pedestrianMode = true;
             }
-            setMainLoopStep(MainLoopStep::Closing, "Close button pressed");
+            goTo(MainLoopStep::Closing, "Close button pressed");
         }
         return;
     }
@@ -500,7 +500,7 @@ void GateController::runClosingNormalStop()
         if ((pedDir == -1 || pedDir == 1) && events.getLevel(Level::PedestrianHeld)) {
             pedestrianMode = true;
         }
-        setMainLoopStep(MainLoopStep::Opening, "OSC button pressed");
+        goTo(MainLoopStep::Opening, "OSC button pressed");
         return;
     }
 
@@ -509,9 +509,9 @@ void GateController::runClosingNormalStop()
         events.clear(Event::Osc);
 
         switch (checkPedestrianDirection()) {
-        case 1:  pedestrianMode = true;  setMainLoopStep(MainLoopStep::Closing, "Pedestrian mode closing"); break;
-        case 0:  pedestrianMode = false; setMainLoopStep(MainLoopStep::Closing, "Pedestrian mode closing complete"); break;
-        case -1: pedestrianMode = true;  setMainLoopStep(MainLoopStep::Opening, "Pedestrian mode opening"); break;
+        case 1:  pedestrianMode = true;  goTo(MainLoopStep::Closing, "Pedestrian mode closing"); break;
+        case 0:  pedestrianMode = false; goTo(MainLoopStep::Closing, "Pedestrian mode closing complete"); break;
+        case -1: pedestrianMode = true;  goTo(MainLoopStep::Opening, "Pedestrian mode opening"); break;
         }
         return;
     }
@@ -532,11 +532,11 @@ void GateController::runOpening()
     // 1. Safety transition: exit immediately if triggered
     if (!safety.openOk()) {
         ESP_LOGI(TAG, "Safety triggered: SF_O()");
-        setMainLoopStep(MainLoopStep::SafetyOpenAfterOpening, "Safety triggered during opening");
+        goTo(MainLoopStep::SafetyOpenAfterOpening, "Safety triggered during opening");
         return;
     } else if (!safety.edgeOk()) {
         ESP_LOGI(TAG, "Safety triggered: SF_O_C()");
-        setMainLoopStep(MainLoopStep::SafetyOpenCloseAfterOpening, "Safety triggered during opening");
+        goTo(MainLoopStep::SafetyOpenCloseAfterOpening, "Safety triggered during opening");
         return;
     }
 
@@ -546,7 +546,7 @@ void GateController::runOpening()
         events.clear(Event::Close);
         events.clear(Event::Osc);
         pedestrianMode = false;
-        setMainLoopStep(MainLoopStep::OpeningNormalStop, "Stop/limit triggered during opening");
+        goTo(MainLoopStep::OpeningNormalStop, "Stop/limit triggered during opening");
         return;
     }
 
@@ -564,7 +564,7 @@ void GateController::runOpening()
         if (distanceToPedes >= 0) {
             pedestrianMode = false;
             atPedestrianPosition = true;
-            setMainLoopStep(MainLoopStep::OpeningNormalStop, "Pedestrian hold: reached pedestrian opening");
+            goTo(MainLoopStep::OpeningNormalStop, "Pedestrian hold: reached pedestrian opening");
             return;
         }
     }
@@ -578,17 +578,17 @@ void GateController::runOpening()
         case 1:    // close gate to pedestrian
             pedestrianMode = true;
             events.clear(Event::Pedestrian);
-            setMainLoopStep(MainLoopStep::OpeningNormalStop, "Pedestrian mode closing");
+            goTo(MainLoopStep::OpeningNormalStop, "Pedestrian mode closing");
             break;
         case 0:    // close gate completely
             events.clear(Event::Pedestrian);
-            setMainLoopStep(MainLoopStep::OpeningNormalStop, "Pedestrian mode closing complete");
+            goTo(MainLoopStep::OpeningNormalStop, "Pedestrian mode closing complete");
             break;
         case -1:   // open gate to pedestrian
             pedestrianMode = true;
             motion.setTarget(pedestrianPulses());
             events.clear(Event::Pedestrian);
-            setMainLoopStep(MainLoopStep::Opening, "Pedestrian mode opening");
+            goTo(MainLoopStep::Opening, "Pedestrian mode opening");
             break;
         }
     }
@@ -653,13 +653,13 @@ void GateController::runOpeningNormalStop()
                 events.clear(Event::Osc);
                 atPedestrianPosition = false;
                 pedestrianMode = true;
-                setMainLoopStep(MainLoopStep::Closing, "Auto-close to pedestrian position (pedestrian held)");
+                goTo(MainLoopStep::Closing, "Auto-close to pedestrian position (pedestrian held)");
             }
             // Already at pedestrian position (or below): stay there
             return;
         }
         events.clear(Event::Osc);
-        setMainLoopStep(MainLoopStep::Closing, "Auto-close triggered");
+        goTo(MainLoopStep::Closing, "Auto-close triggered");
         return;
     }
 
@@ -673,7 +673,7 @@ void GateController::runOpeningNormalStop()
             if (checkPedestrianDirection() == -1 && events.getLevel(Level::PedestrianHeld)) {
                 pedestrianMode = true;
             }
-            setMainLoopStep(MainLoopStep::Opening, "Open button pressed");
+            goTo(MainLoopStep::Opening, "Open button pressed");
         }
         return;
     }
@@ -687,7 +687,7 @@ void GateController::runOpeningNormalStop()
         if (checkPedestrianDirection() == 1 && events.getLevel(Level::PedestrianHeld)) {
             pedestrianMode = true;
         }
-        setMainLoopStep(MainLoopStep::Closing, "Close button pressed");
+        goTo(MainLoopStep::Closing, "Close button pressed");
         return;
     }
 
@@ -700,7 +700,7 @@ void GateController::runOpeningNormalStop()
         if ((pedDir == -1 || pedDir == 1) && events.getLevel(Level::PedestrianHeld)) {
             pedestrianMode = true;
         }
-        setMainLoopStep(MainLoopStep::Closing, "OSC button pressed");
+        goTo(MainLoopStep::Closing, "OSC button pressed");
         return;
     }
 
@@ -709,9 +709,9 @@ void GateController::runOpeningNormalStop()
         events.clear(Event::Osc);
 
         switch (checkPedestrianDirection()) {
-        case 1:  pedestrianMode = true;  setMainLoopStep(MainLoopStep::Closing, "Pedestrian mode closing"); break;
-        case 0:  pedestrianMode = false; setMainLoopStep(MainLoopStep::Closing, "Pedestrian mode closing complete"); break;
-        case -1: pedestrianMode = true;  setMainLoopStep(MainLoopStep::Opening, "Pedestrian mode opening"); break;
+        case 1:  pedestrianMode = true;  goTo(MainLoopStep::Closing, "Pedestrian mode closing"); break;
+        case 0:  pedestrianMode = false; goTo(MainLoopStep::Closing, "Pedestrian mode closing complete"); break;
+        case -1: pedestrianMode = true;  goTo(MainLoopStep::Opening, "Pedestrian mode opening"); break;
         }
         return;
     }
@@ -740,7 +740,7 @@ void GateController::runSafetyCloseAfterClosing()
 
         if (torqueRetryCounter > adv.getTorqueRetryMaxCount()) {
             ESP_LOGI(TAG, "Safety retry max reached. Stopping further retries.");
-            setMainLoopStep(MainLoopStep::ClosingNormalStop, "Retry max reached in safety close after closing");
+            goTo(MainLoopStep::ClosingNormalStop, "Retry max reached in safety close after closing");
         }
         return;
     }
@@ -749,13 +749,13 @@ void GateController::runSafetyCloseAfterClosing()
         if (atPedestrianPosition && events.getLevel(Level::PedestrianHeld)) {
             pedestrianMode = true;   // keep pedestrian mode for the resumed opening
         }
-        setMainLoopStep(MainLoopStep::Opening, "Safety close after closing interrupt");
+        goTo(MainLoopStep::Opening, "Safety close after closing interrupt");
     } else if (adv.getSafetyResume()) {
         waitForAllSafetiesOkAndLatchInputs();
-        setMainLoopStep(MainLoopStep::Closing, "Safety close after closing resume");
+        goTo(MainLoopStep::Closing, "Safety close after closing resume");
     } else {
         waitForAllSafetiesOkAndLatchInputs();
-        setMainLoopStep(MainLoopStep::ClosingNormalStop, "Safety close after closing normal stop");
+        goTo(MainLoopStep::ClosingNormalStop, "Safety close after closing normal stop");
     }
 }
 
@@ -779,19 +779,19 @@ void GateController::runSafetyOpenAfterOpening()
 
         if (torqueRetryCounter > adv.getTorqueRetryMaxCount()) {
             ESP_LOGI(TAG, "Safety retry max reached. Stopping further retries.");
-            setMainLoopStep(MainLoopStep::OpeningNormalStop, "Retry max reached in safety open after opening");
+            goTo(MainLoopStep::OpeningNormalStop, "Retry max reached in safety open after opening");
         }
         return;
     }
 
     if (!adv.getWaitSoDo()) {
-        setMainLoopStep(MainLoopStep::Closing, "Safety open after opening interrupt");
+        goTo(MainLoopStep::Closing, "Safety open after opening interrupt");
     } else if (adv.getSafetyResume()) {
         waitForAllSafetiesOkAndLatchInputs();
-        setMainLoopStep(MainLoopStep::Opening, "Safety open after opening resume");
+        goTo(MainLoopStep::Opening, "Safety open after opening resume");
     } else {
         waitForAllSafetiesOkAndLatchInputs();
-        setMainLoopStep(MainLoopStep::OpeningNormalStop, "Safety open after opening normal stop");
+        goTo(MainLoopStep::OpeningNormalStop, "Safety open after opening normal stop");
     }
 }
 
@@ -813,39 +813,39 @@ void GateController::runSafetyOpenCloseAfterClosing()
     if (events.isSet(Event::Open)) {
         atPedestrianPosition = false;
         events.clear(Event::Open);
-        setMainLoopStep(MainLoopStep::Opening, "Open button pressed after safety");
+        goTo(MainLoopStep::Opening, "Open button pressed after safety");
         return;
     }
     if (events.isSet(Event::Close)) {
         atPedestrianPosition = false;
         events.clear(Event::Close);
-        setMainLoopStep(MainLoopStep::Closing, "Close button pressed after safety");
+        goTo(MainLoopStep::Closing, "Close button pressed after safety");
         return;
     }
     if (events.isSet(Event::Osc)) {
         atPedestrianPosition = false;
         events.clear(Event::Osc);
-        setMainLoopStep(MainLoopStep::Opening, "OSC button pressed after safety");
+        goTo(MainLoopStep::Opening, "OSC button pressed after safety");
         return;
     }
     if (events.isSet(Event::Pedestrian)) {
         atPedestrianPosition = false;
         events.clear(Event::Pedestrian);
         switch (checkPedestrianDirection()) {
-        case 1:  pedestrianMode = true;  setMainLoopStep(MainLoopStep::Closing, "Pedestrian mode closing after safety"); break;
-        case 0:  pedestrianMode = false; setMainLoopStep(MainLoopStep::Closing, "Pedestrian mode closing complete after safety"); break;
-        case -1: pedestrianMode = true;  setMainLoopStep(MainLoopStep::Opening, "Pedestrian mode opening after safety"); break;
+        case 1:  pedestrianMode = true;  goTo(MainLoopStep::Closing, "Pedestrian mode closing after safety"); break;
+        case 0:  pedestrianMode = false; goTo(MainLoopStep::Closing, "Pedestrian mode closing complete after safety"); break;
+        case -1: pedestrianMode = true;  goTo(MainLoopStep::Opening, "Pedestrian mode opening after safety"); break;
         }
         return;
     }
 
     // No command latched: resume as configured
     if (!adv.getWaitSocDc()) {
-        setMainLoopStep(MainLoopStep::Opening, "Safety open close after closing interrupt");
+        goTo(MainLoopStep::Opening, "Safety open close after closing interrupt");
     } else if (adv.getSafetyResume()) {
-        setMainLoopStep(MainLoopStep::Closing, "Safety open close after closing resume");
+        goTo(MainLoopStep::Closing, "Safety open close after closing resume");
     } else {
-        setMainLoopStep(MainLoopStep::ClosingNormalStop, "Safety open close after closing normal stop");
+        goTo(MainLoopStep::ClosingNormalStop, "Safety open close after closing normal stop");
     }
 }
 
@@ -867,39 +867,39 @@ void GateController::runSafetyOpenCloseAfterOpening()
     if (events.isSet(Event::Open)) {
         atPedestrianPosition = false;
         events.clear(Event::Open);
-        setMainLoopStep(MainLoopStep::Opening, "Open button pressed after safety");
+        goTo(MainLoopStep::Opening, "Open button pressed after safety");
         return;
     }
     if (events.isSet(Event::Close)) {
         atPedestrianPosition = false;
         events.clear(Event::Close);
-        setMainLoopStep(MainLoopStep::Closing, "Close button pressed after safety");
+        goTo(MainLoopStep::Closing, "Close button pressed after safety");
         return;
     }
     if (events.isSet(Event::Osc)) {
         atPedestrianPosition = false;
         events.clear(Event::Osc);
-        setMainLoopStep(MainLoopStep::Opening, "OSC button pressed after safety");
+        goTo(MainLoopStep::Opening, "OSC button pressed after safety");
         return;
     }
     if (events.isSet(Event::Pedestrian)) {
         atPedestrianPosition = false;
         events.clear(Event::Pedestrian);
         switch (checkPedestrianDirection()) {
-        case 1:  pedestrianMode = true;  setMainLoopStep(MainLoopStep::Closing, "Pedestrian mode closing after safety"); break;
-        case 0:  pedestrianMode = false; setMainLoopStep(MainLoopStep::Closing, "Pedestrian mode closing complete after safety"); break;
-        case -1: pedestrianMode = true;  setMainLoopStep(MainLoopStep::Opening, "Pedestrian mode opening after safety"); break;
+        case 1:  pedestrianMode = true;  goTo(MainLoopStep::Closing, "Pedestrian mode closing after safety"); break;
+        case 0:  pedestrianMode = false; goTo(MainLoopStep::Closing, "Pedestrian mode closing complete after safety"); break;
+        case -1: pedestrianMode = true;  goTo(MainLoopStep::Opening, "Pedestrian mode opening after safety"); break;
         }
         return;
     }
 
     // No command latched: resume as configured
     if (!adv.getWaitSocDo()) {
-        setMainLoopStep(MainLoopStep::Closing, "Safety open close after opening interrupt");
+        goTo(MainLoopStep::Closing, "Safety open close after opening interrupt");
     } else if (adv.getSafetyResume()) {
-        setMainLoopStep(MainLoopStep::Opening, "Safety open close after opening resume");
+        goTo(MainLoopStep::Opening, "Safety open close after opening resume");
     } else {
-        setMainLoopStep(MainLoopStep::OpeningNormalStop, "Safety open close after opening normal stop");
+        goTo(MainLoopStep::OpeningNormalStop, "Safety open close after opening normal stop");
     }
 }
 
@@ -1004,11 +1004,11 @@ int GateController::updatePositionAndRpm(bool updateRpm, bool updatePosition)
         if (step == MainLoopStep::Closing && distanceToPedes <= 0) {
             pedestrianMode = false;
             atPedestrianPosition = true;
-            setMainLoopStep(MainLoopStep::ClosingNormalStop, "Pedestrian mode closing reached");
+            goTo(MainLoopStep::ClosingNormalStop, "Pedestrian mode closing reached");
         } else if (step == MainLoopStep::Opening && distanceToPedes >= 0) {
             pedestrianMode = false;
             atPedestrianPosition = true;
-            setMainLoopStep(MainLoopStep::OpeningNormalStop, "Pedestrian mode opening reached");
+            goTo(MainLoopStep::OpeningNormalStop, "Pedestrian mode opening reached");
         }
     }
 
