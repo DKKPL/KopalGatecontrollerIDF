@@ -44,3 +44,21 @@ void Motion::start(Direction direction, Profile profile, int64_t target)
     moving = true;
     tickTimer.startPeriodic(kTickMs);
 }
+
+void Motion::stop(bool hard)
+{
+    // Always drop the ramp and the beat, even when not moving.
+    ramp.clear();
+    tickTimer.stop();
+
+    if (!moving) {
+        return;
+    }
+    motor.setRun(false);
+    motor.setSpeed(0.0f);
+    motor.setTorque(adv.getTqSfty());
+    if (hard) {
+        motor.toggleDirection();
+    }
+    moving = false;
+}

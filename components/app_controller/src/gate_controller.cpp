@@ -887,23 +887,19 @@ void GateController::startMotor(Direction direction)
 
 void GateController::stopMotor(bool forceStop)
 {
-    // Always drop the ramp, even when not moving.
-    ramp.clear();
+    // Always drops the ramp and the beat, even when not moving.
+    motion.stop(forceStop);
 
     if (!moving) {
         return;
     }
 
-    motor.setRun(false);
-    motor.setSpeed(0.0f);
-    motor.setTorque(adv.getTqSfty());
     maxRunTimer.stop();
     startIdleTimers();
     autoCloseTimer.start(static_cast<uint32_t>(pub.getAutoCloseDelay()) * 1000);
     moving = false;
 
     if (forceStop) {
-        motor.toggleDirection();
         ESP_LOGI(TAG, "Force stop executed");
     } else {
         ESP_LOGI(TAG, "Normal stop executed");
