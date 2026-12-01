@@ -103,7 +103,7 @@ void GateController::publishStatus()
     s.rpm = rpm;
     s.speedDuty = motor.getSpeed();
     s.torqueDuty = motor.getTorque();
-    s.moving = moving;
+    s.moving = motion.getMoving();
     s.locked = outputs.isLocked();
     s.flash = outputs.isFlashOn();
     s.passageLight = outputs.isPassageLightOn();
@@ -175,7 +175,7 @@ void GateController::normalOperation()
             }
         }
 
-        if (moving) {
+        if (motion.getMoving()) {
             updatePositionAndRpm();
 
             if (trace.due()) {
@@ -211,11 +211,11 @@ void GateController::normalOperation()
         passageLightOffAfterMotorStop();
 
         // While auto-close is on and SF_C is triggered, the lock and light wait; they count again from when it clears.
-        const bool holdIdle = commands.autoClose && !safety.closeOk() && !moving;
+        const bool holdIdle = commands.autoClose && !safety.closeOk() && !motion.getMoving();
         if (holdIdle) {
             lockTimer.stop();
             lightTimer.stop();
-        } else if (idleHeld && !moving) {
+        } else if (idleHeld && !motion.getMoving()) {
             startIdleTimers();
         }
         idleHeld = holdIdle;
@@ -241,7 +241,7 @@ void GateController::normalOperation()
         // while it is still, only an event wakes it (the timers set Event::Timer).
         // Presses still waiting for a state are left out of the mask, so they do not wake it again.
         const uint32_t waiting = events.get() & kStatePresses;
-        events.wait(kAllEvents & ~waiting, moving ? kPollIntervalMs : Events::kWaitForever);
+        events.wait(kAllEvents & ~waiting, motion.getMoving() ? kPollIntervalMs : Events::kWaitForever);
     }
 }
 
@@ -357,7 +357,7 @@ void GateController::stateClosingNormalStop()
     }
     closeAfterTeach = false;
 
-    completeClose = lscActivatedLatched && !moving;
+    completeClose = lscActivatedLatched && !motion.getMoving();
 
     if (completeClose) {
         justClosed = true;
@@ -565,7 +565,7 @@ void GateController::stateOpeningNormalStop()
     ramp.clear();
     torqueRetryCounter = 0;
 
-    completeOpen = lsoActivatedLatched && !moving;
+    completeOpen = lsoActivatedLatched && !motion.getMoving();
 
     if (lsoActivated && completeOpen) {
         // LSO reached: stop and clear the torque alarm, then handle buttons below
@@ -841,7 +841,7 @@ void GateController::startMotor(Direction direction)
     lsoActivatedLatched = false;
 
     // 1. Do nothing if already moving
-    if (moving) {
+    if (motion.getMoving()) {
         return;
     }
 
@@ -882,22 +882,21 @@ void GateController::startMotor(Direction direction)
     lockTimer.stop();
     lightTimer.stop();
     maxRunTimer.start(static_cast<uint32_t>(adv.getMaxRunTime()) * 1000);
-    moving = true;
 }
 
 void GateController::stopMotor(bool forceStop)
 {
     // Always drops the ramp and the beat, even when not moving.
+    const bool wasMoving = motion.getMoving();
     motion.stop(forceStop);
 
-    if (!moving) {
+    if (!wasMoving) {
         return;
     }
 
     maxRunTimer.stop();
     startIdleTimers();
     autoCloseTimer.start(static_cast<uint32_t>(pub.getAutoCloseDelay()) * 1000);
-    moving = false;
 
     if (forceStop) {
         ESP_LOGI(TAG, "Force stop executed");
@@ -909,7 +908,7 @@ void GateController::stopMotor(bool forceStop)
 // Movement took longer than the max run time: restart the state machine (skip re-homing).
 void GateController::checkMaxRunTimeExceeded()
 {
-    if (moving && maxRunTimer.isDue()) {
+    if (motion.getMoving() && maxRunTimer.isDue()) {
         ESP_LOGI(TAG, "[DEBUG] Max run time reached, requesting restart (no recursive EntryPoint call)");
         restartRequested = true;
         skipHomingOnNextEntry = true;
@@ -1187,7 +1186,7 @@ void GateController::startIdleTimers()
 // Lock after the idle timeout, or straight away when fully closed.
 void GateController::engageLockAfterMotorStop()
 {
-    if ((lockTimer.isDue() && !moving) ||
+    if ((lockTimer.isDue() && !motion.getMoving()) ||
         (step == MainLoopStep::ClosingNormalStop && completeClose)) {
         outputs.engageLock();
     }
@@ -1195,7 +1194,7 @@ void GateController::engageLockAfterMotorStop()
 
 void GateController::passageLightOffAfterMotorStop()
 {
-    if (outputs.isPassageLightOn() && !moving &&
+    if (outputs.isPassageLightOn() && !motion.getMoving() &&
         (lightTimer.isDue() || completeClose)) {
         outputs.passageLightOff();
     }

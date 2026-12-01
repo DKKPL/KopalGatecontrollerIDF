@@ -265,7 +265,6 @@ private:
     bool atPedestrianPosition = false;
 
     // Motor and position
-    bool moving = false;
     int64_t position = 0;                     ///< pulses, 0 = closed
     float rpm = 0.0f;
     int64_t lastUpdateMs = 0;

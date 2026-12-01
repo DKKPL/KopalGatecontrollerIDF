@@ -62,3 +62,8 @@ void Motion::stop(bool hard)
     }
     moving = false;
 }
+
+bool Motion::getMoving() const
+{
+    return moving;
+}

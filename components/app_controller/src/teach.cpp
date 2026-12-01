@@ -77,7 +77,7 @@ void TeachSequence::run()
                     break;
                 }
 
-                if (!g.lscActivated && !g.moving) {
+                if (!g.lscActivated && !g.motion.getMoving()) {
                     g.startMotor(Direction::Close);
                 }
                 g.publishStatus();   // new: keep the Modbus status current
@@ -151,7 +151,7 @@ void TeachSequence::reestablishGatePosition()
             if (!g.ensureSafetyAndResume(Direction::Close)) {
                 continue;
             }
-            if (!g.isLscActivated() && !g.moving) {
+            if (!g.isLscActivated() && !g.motion.getMoving()) {
                 g.startMotor(Direction::Close);
             }
             g.publishStatus();   // new: keep the Modbus status current
