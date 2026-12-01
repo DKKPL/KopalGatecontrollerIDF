@@ -12,6 +12,7 @@
 #include "app_controller/gate_outputs.h"
 #include "app_controller/gate_types.h"
 #include "app_controller/teach.h"
+#include "motor_control/motion.h"
 #include "motor_control/move_trace.h"
 #include "motor_control/ramp_generator.h"
 #include "motor_control/safety.h"
@@ -248,6 +249,7 @@ private:
     SafetyActions safetyActions;
     GateCommands commands;
     GateOutputs outputs;
+    Motion motion;
     SpeedRamp ramp;
     MoveTrace trace;
     TeachSequence teachSeq;

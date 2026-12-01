@@ -27,7 +27,7 @@ GateController::GateController(Io& io, Events& events, Motor& motor, Counter& co
                                TeachSettings& teach, ConfigStorage& store)
     : io(io), events(events), motor(motor), counter(counter), pub(pub), adv(adv), teach(teach), store(store),
       safety(events, adv), safetyActions(motor, io, safety, adv), commands(events), outputs(io, adv),
-      ramp(motor), teachSeq(*this), lockTimer(events), lightTimer(events), maxRunTimer(events),
+      motion(motor, counter, io, adv, events), ramp(motor), teachSeq(*this), lockTimer(events), lightTimer(events), maxRunTimer(events),
       simOpenTimer(events), autoCloseTimer(events)
 {
     // New: blocking waits in these parts refresh the status first, so Modbus sees the outputs change.
@@ -845,18 +845,12 @@ void GateController::startMotor(Direction direction)
         return;
     }
 
-    ramp.clear();   // every movement starts from a clean ramp
-    trace.reset();
-
-    loggedLowSpeedClosing = false;
-    loggedLowSpeedOpening = false;
-
-    // 3. Passage light on
+    // 2. Passage light on
     if (!outputs.isPassageLightOn()) {
         outputs.passageLightOn();
     }
 
-    // 4. Unlock if needed
+    // 3. Unlock if needed
     if (outputs.isLocked()) {
         ESP_LOGI(TAG, "[StartMotor] Lock is engaged, unlocking...");
 
@@ -878,15 +872,13 @@ void GateController::startMotor(Direction direction)
         }
     }
 
-    // 5. Requested direction
-    motor.setDirection(direction);
-
-    // 6. Start the motor
-    setMotorSpeed();
-    motor.setRun(true);
+    // 4. Start the movement: speed zones only while opening or closing, else the slow teach speed
+    const bool normal = step == MainLoopStep::Opening || step == MainLoopStep::Closing;
+    motion.start(direction, normal ? Motion::Profile::Normal : Motion::Profile::Teach,
+                 pedestrianMode ? pedestrianPulses() : Motion::kNoTarget);
     ESP_LOGI(TAG, "Motor started.");
 
-    // 7. State and timestamps
+    // 5. Timers
     lockTimer.stop();
     lightTimer.stop();
     maxRunTimer.start(static_cast<uint32_t>(adv.getMaxRunTime()) * 1000);
