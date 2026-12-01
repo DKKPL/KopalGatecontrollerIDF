@@ -147,11 +147,10 @@ private:
      */
     void checkMaxRunTimeExceeded();
     /**
-     * @brief Read the encoder: update the position and/or the RPM, stop at the pedestrian position
-     *        (was UpdatePositionAndRpm).
-     * @return the RPM.
+     * @brief One motion beat while moving: Motion::tick(), stop at the pedestrian position,
+     *        check the max run time (was UpdatePositionAndRpm).
      */
-    int updatePositionAndRpm(bool updateRpm = true, bool updatePosition = true);
+    void updateMotion();
     /**
      * @brief Read the open limit switch; at the limit the position is set to the taught open position.
      */

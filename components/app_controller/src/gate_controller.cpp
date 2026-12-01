@@ -166,15 +166,7 @@ void GateController::normalOperation()
     // Main operation loop: read inputs, update state, dispatch the state handler, sleep until an event.
     while (!restartRequested) {
         if (motion.getMoving()) {
-            updatePositionAndRpm();
-
-            if (trace.due()) {
-                const char traceDir = step == MainLoopStep::Closing ? 'C'
-                                    : step == MainLoopStep::Opening ? 'O' : '?';
-                const char traceRamp = ramp.rampingDown() ? 'D' : (ramp.rampingUp() ? 'U' : '-');
-                trace.record(position, motor.getSpeed(), rpm, traceDir, traceRamp,
-                              events.getLevel(Level::Lso), events.getLevel(Level::Lsc));
-            }
+            updateMotion();   // position, speed, ramp, trace (Event::Tick wakes the loop every 10 ms)
         }
 
         if (nowMs() - lastPrintMs >= 2000) {
@@ -224,7 +216,6 @@ void GateController::normalOperation()
         default: break;
         }
 
-        ramp.tick();       // new: replaces RampUpThread / RampDownThread
         publishStatus();    // new: snapshot for Modbus / web
 
         // Sleep until something new happens: 10 ms while the motor runs (ramp, speed zones, position);
@@ -911,56 +902,15 @@ void GateController::checkMaxRunTimeExceeded()
     }
 }
 
-int GateController::updatePositionAndRpm(bool updateRpm, bool updatePosition)
+void GateController::updateMotion()
 {
-    // Created on first use, like the C# null check (quadrature: Hall A + B, else Hall A only).
-    if (!counter.isStarted()) {
-        counter.begin(adv.getUseQuadratureEncoder());
-    }
-
-    // pulseCounter.Reset(): read the count and set it back to 0.
-    const int32_t actualCount = counter.takeCount();
-
-    const int64_t now = nowMs();
-    if (updateRpm) {
-        const int64_t dtMs = now - lastUpdateMs;
-        if (dtMs > 0) {
-            const float rotationsPerMs = static_cast<float>(actualCount) / adv.getEncPpr() / static_cast<float>(dtMs);
-            rpm = std::fabs(rotationsPerMs * 60.0f * 1000.0f);
-        }
-    }
-    lastUpdateMs = now;
-
-    if (updatePosition) {
-        if (adv.getUseQuadratureEncoder()) {
-            // Signed count: positive = opening, negative = closing.
-            const int64_t delta = adv.getInvertEncoderCount() ? -actualCount : actualCount;
-            position += delta;
-
-            // Keep the direction in sync (no feedback pin in quadrature mode).
-            if (delta > 0) {
-                actualDirectionOpening = true;
-            } else if (delta < 0) {
-                actualDirectionOpening = false;
-            }
-        } else {
-            // Single pulse: direction comes from the feedback pin.
-            const bool effectiveDirection = actualDirectionOpening ^ adv.getInvertEncoderCount();
-            if (effectiveDirection) {   // flag flipped with the pin read above, so counting is unchanged
-                position += actualCount;
-            } else {
-                position -= actualCount;
-            }
-        }
-    }
-
-    if (pedestrianMode) {
-        const int64_t distanceToPedes = motion.getPosition() - pedestrianPulses();
-        if (step == MainLoopStep::Closing && distanceToPedes <= 0) {
+    // Position, speed, ramp and trace; true when the pedestrian position is reached.
+    if (motion.tick() && pedestrianMode) {
+        if (step == MainLoopStep::Closing) {
             pedestrianMode = false;
             atPedestrianPosition = true;
             setMainLoopStep(MainLoopStep::ClosingNormalStop, "Pedestrian mode closing reached");
-        } else if (step == MainLoopStep::Opening && distanceToPedes >= 0) {
+        } else if (step == MainLoopStep::Opening) {
             pedestrianMode = false;
             atPedestrianPosition = true;
             setMainLoopStep(MainLoopStep::OpeningNormalStop, "Pedestrian mode opening reached");
@@ -968,7 +918,6 @@ int GateController::updatePositionAndRpm(bool updateRpm, bool updatePosition)
     }
 
     checkMaxRunTimeExceeded();
-    return static_cast<int>(rpm);
 }
 
 bool GateController::isLsoActivated()
