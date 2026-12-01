@@ -8,7 +8,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#include "app_controller/auto_close_timer.h"
 #include "app_controller/gate_commands.h"
 #include "app_controller/gate_outputs.h"
 #include "app_controller/gate_types.h"

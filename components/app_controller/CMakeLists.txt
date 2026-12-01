@@ -1,7 +1,6 @@
 # The gate application: state machine, commands, lock/beacon/light outputs, teach.
 idf_component_register(
     SRCS "src/gate_controller.cpp"
-         "src/auto_close_timer.cpp"
          "src/gate_commands.cpp"
          "src/gate_outputs.cpp"
          "src/teach.cpp"

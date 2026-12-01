@@ -9,7 +9,7 @@
 #include "config/config_storage.h"
 #include "config/public_settings.h"
 #include "esp_log.h"
-#include "event/event.h"
+#include "signals/signals.h"
 #include "hal_io/hal_io.h"
 #include "modbus/modbus_rtu.h"
 #include "motor_control/time_util.h"

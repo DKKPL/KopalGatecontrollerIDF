@@ -1,6 +1,6 @@
 #include "app_controller/gate_commands.h"
 
-#include "event/event.h"
+#include "signals/signals.h"
 
 GateCommands::GateCommands(Events& events) : events(events)
 {

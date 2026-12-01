@@ -4,7 +4,8 @@
 #include <cstdint>
 #include <functional>
 
-class Events;
+#include "signals/signals.h"
+
 class Io;
 class Motor;
 class AdvancedSettings;

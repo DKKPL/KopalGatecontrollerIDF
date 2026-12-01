@@ -5,7 +5,7 @@
 #include "config/teach_settings.h"
 #include "esp_log.h"
 #include "esp_system.h"
-#include "event/event.h"
+#include "signals/signals.h"
 #include "hal_counter/hal_counter.h"
 #include "hal_io/hal_io.h"
 #include "hal_motor/hal_motor.h"

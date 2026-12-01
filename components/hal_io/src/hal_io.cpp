@@ -4,7 +4,7 @@
 #include "driver/gpio.h"
 #include "esp_err.h"
 #include "esp_timer.h"
-#include "event/event.h"
+#include "signals/signals.h"
 
 // Open one pin as input, with or without the internal pull-up.
 static void openInput(gpio_num_t pin, bool pullUp)
