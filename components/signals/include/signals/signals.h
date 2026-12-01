@@ -29,6 +29,7 @@ enum class Event : uint8_t {
     AuxInChanged,            ///< aux input turned on or off
     WifiSwitchChanged,       ///< Wi-Fi switch turned on or off
     Timer,                   ///< an EventTimer ran out; ask each timer isDue()
+    Tick,                    ///< motion beat (every 10 ms while the motor runs)
     ApplySettings,           ///< web saved the settings: re-apply USE_MOTOR_DISABLE
     None,                    ///< no event; set() ignores it. Keep it last.
 };
@@ -120,19 +121,23 @@ private:
 };
 
 /**
- * @brief One-shot timer: when it runs out it is due and sets Event::Timer. Use it from one task.
+ * @brief Timer: when it runs out it is due and sets its event (Event::Timer by default). Use it from one task.
  */
 class EventTimer {
 public:
     /**
-     * @brief events: where Event::Timer is set. The esp_timer is created on the first start().
+     * @brief events: where the event is set. The esp_timer is created on the first start.
      */
-    explicit EventTimer(Events& events);
+    explicit EventTimer(Events& events, Event event = Event::Timer);
 
     /**
-     * @brief Start (or restart) the timer; it is no longer due.
+     * @brief Start (or restart) the timer once; it is no longer due.
      */
     void start(uint32_t ms);
+    /**
+     * @brief Start (or restart) the timer so it runs out every ms, until stop().
+     */
+    void startPeriodic(uint32_t ms);
     /**
      * @brief Stop the timer; it is no longer due.
      */
@@ -148,11 +153,17 @@ public:
 
 private:
     /**
-     * @brief esp_timer callback: mark due and set Event::Timer.
+     * @brief Create the esp_timer if needed, stop it and clear due.
+     * @return false when the timer could not be created
+     */
+    bool prepare();
+    /**
+     * @brief esp_timer callback: mark due and set the event.
      */
     static void onExpired(void* arg);
 
     Events& events;
+    Event event;                 ///< set when the timer runs out
     esp_timer* timer = nullptr;
     std::atomic<bool> due{false};
 };

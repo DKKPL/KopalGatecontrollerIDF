@@ -83,11 +83,12 @@ bool Events::getLevel(Level level) const
     return (levels.load() & levelBit(level)) != 0;
 }
 
-EventTimer::EventTimer(Events& events) : events(events)
+EventTimer::EventTimer(Events& events, Event event) : events(events)
 {
+    this->event = event;
 }
 
-void EventTimer::start(uint32_t ms)
+bool EventTimer::prepare()
 {
     if (timer == nullptr) {
         esp_timer_create_args_t args = {};
@@ -96,12 +97,26 @@ void EventTimer::start(uint32_t ms)
         args.name = "event_timer";
         if (esp_timer_create(&args, &timer) != ESP_OK) {
             ESP_LOGE(TAG, "Timer FAILED");
-            return;
+            return false;
         }
     }
     esp_timer_stop(timer);   // error when not running: fine
     due = false;
-    esp_timer_start_once(timer, static_cast<uint64_t>(ms) * 1000);
+    return true;
+}
+
+void EventTimer::start(uint32_t ms)
+{
+    if (prepare()) {
+        esp_timer_start_once(timer, static_cast<uint64_t>(ms) * 1000);
+    }
+}
+
+void EventTimer::startPeriodic(uint32_t ms)
+{
+    if (prepare()) {
+        esp_timer_start_periodic(timer, static_cast<uint64_t>(ms) * 1000);
+    }
 }
 
 void EventTimer::stop()
@@ -127,5 +142,5 @@ void EventTimer::onExpired(void* arg)
 {
     EventTimer* self = static_cast<EventTimer*>(arg);
     self->due = true;
-    self->events.set(Event::Timer);
+    self->events.set(self->event);
 }
