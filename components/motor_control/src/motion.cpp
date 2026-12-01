@@ -77,3 +77,8 @@ int64_t Motion::getPosition() const
 {
     return position;
 }
+
+void Motion::setOpenPosition(int64_t openPosition)
+{
+    this->openPosition = openPosition;
+}

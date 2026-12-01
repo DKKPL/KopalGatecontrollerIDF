@@ -874,6 +874,7 @@ void GateController::startMotor(Direction direction)
 
     // 4. Start the movement: speed zones only while opening or closing, else the slow teach speed
     const bool normal = step == MainLoopStep::Opening || step == MainLoopStep::Closing;
+    motion.setOpenPosition(teach.getPosO());
     motion.start(direction, normal ? Motion::Profile::Normal : Motion::Profile::Teach,
                  pedestrianMode ? pedestrianPulses() : Motion::kNoTarget);
     ESP_LOGI(TAG, "Motor started.");
