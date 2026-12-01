@@ -90,6 +90,7 @@ private:
     Counter& counter;
     const Io& io;
     const AdvancedSettings& adv;
+    Events& events;                    ///< limit switch levels for the trace
     SpeedRamp ramp;
     MoveTrace trace;
     EventTimer tickTimer;              ///< repeating, sets Event::Tick while moving

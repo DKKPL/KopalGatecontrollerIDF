@@ -12,7 +12,7 @@
 static const char* TAG = "motion";
 
 Motion::Motion(Motor& motor, Counter& counter, const Io& io, const AdvancedSettings& adv, Events& events)
-    : motor(motor), counter(counter), io(io), adv(adv), ramp(motor), tickTimer(events, Event::Tick)
+    : motor(motor), counter(counter), io(io), adv(adv), events(events), ramp(motor), tickTimer(events, Event::Tick)
 {
 }
 
@@ -186,6 +186,38 @@ void Motion::updateSpeed()
     }
 
     lastProfile = profile;   // lets the next call see whether a close just started
+}
+
+bool Motion::targetReached() const
+{
+    if (target == kNoTarget) {
+        return false;
+    }
+    return closing ? position <= target : position >= target;
+}
+
+bool Motion::tick()
+{
+    if (!moving) {
+        return false;
+    }
+    readEncoder();
+    updateSpeed();
+    ramp.tick();
+
+    if (trace.due()) {
+        const char traceDir = profile == Profile::Closing ? 'C'
+                            : profile == Profile::Opening ? 'O' : '?';
+        const char traceRamp = ramp.rampingDown() ? 'D' : (ramp.rampingUp() ? 'U' : '-');
+        trace.record(position, motor.getSpeed(), rpm, traceDir, traceRamp,
+                     events.getLevel(Level::Lso), events.getLevel(Level::Lsc));
+    }
+    return targetReached();
+}
+
+const MoveTrace& Motion::getTrace() const
+{
+    return trace;
 }
 
 float Motion::getRpm() const
