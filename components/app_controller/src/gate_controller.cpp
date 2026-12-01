@@ -200,17 +200,7 @@ void GateController::normalOperation()
 
         updateAutoCloseTimer();
 
-        switch (step) {
-        case MainLoopStep::Closing:                     stateClosing(); break;
-        case MainLoopStep::ClosingNormalStop:           stateClosingNormalStop(); break;
-        case MainLoopStep::Opening:                     stateOpening(); break;
-        case MainLoopStep::OpeningNormalStop:           stateOpeningNormalStop(); break;
-        case MainLoopStep::SafetyCloseAfterClosing:     stateSafetyCloseAfterClosing(); break;
-        case MainLoopStep::SafetyOpenCloseAfterClosing: stateSafetyOpenCloseAfterClosing(); break;
-        case MainLoopStep::SafetyOpenAfterOpening:      stateSafetyOpenAfterOpening(); break;
-        case MainLoopStep::SafetyOpenCloseAfterOpening: stateSafetyOpenCloseAfterOpening(); break;
-        default: break;
-        }
+        runState();
 
         motion.tick();      // while moving: speed zones, ramp, trace (was setMotorSpeed + ramp.tick)
         publishStatus();    // new: snapshot for Modbus / web
@@ -223,11 +213,60 @@ void GateController::normalOperation()
     }
 }
 
-void GateController::setMainLoopStep(MainLoopStep newStep, const char* reason)
+void GateController::goTo(MainLoopStep next, const char* reason)
 {
-    if (step != newStep) {
-        ESP_LOGI(TAG, "State: %s | Reason: %s", toString(newStep), reason);
-        step = newStep;
+    if (step == next) {
+        return;
+    }
+    exitState(step);
+    ESP_LOGI(TAG, "State: %s | Reason: %s", toString(next), reason);
+    step = next;
+    enterState(next);
+    stepChanged = true;   // the loop runs the new state right away
+}
+
+void GateController::enterState(MainLoopStep state)
+{
+    switch (state) {
+    case MainLoopStep::Closing:                     enterClosing(); break;
+    case MainLoopStep::ClosingNormalStop:           enterClosingNormalStop(); break;
+    case MainLoopStep::Opening:                     enterOpening(); break;
+    case MainLoopStep::OpeningNormalStop:           enterOpeningNormalStop(); break;
+    case MainLoopStep::SafetyCloseAfterClosing:     enterSafetyCloseAfterClosing(); break;
+    case MainLoopStep::SafetyOpenCloseAfterClosing: enterSafetyOpenCloseAfterClosing(); break;
+    case MainLoopStep::SafetyOpenAfterOpening:      enterSafetyOpenAfterOpening(); break;
+    case MainLoopStep::SafetyOpenCloseAfterOpening: enterSafetyOpenCloseAfterOpening(); break;
+    default: break;
+    }
+}
+
+void GateController::runState()
+{
+    switch (step) {
+    case MainLoopStep::Closing:                     runClosing(); break;
+    case MainLoopStep::ClosingNormalStop:           runClosingNormalStop(); break;
+    case MainLoopStep::Opening:                     runOpening(); break;
+    case MainLoopStep::OpeningNormalStop:           runOpeningNormalStop(); break;
+    case MainLoopStep::SafetyCloseAfterClosing:     runSafetyCloseAfterClosing(); break;
+    case MainLoopStep::SafetyOpenCloseAfterClosing: runSafetyOpenCloseAfterClosing(); break;
+    case MainLoopStep::SafetyOpenAfterOpening:      runSafetyOpenAfterOpening(); break;
+    case MainLoopStep::SafetyOpenCloseAfterOpening: runSafetyOpenCloseAfterOpening(); break;
+    default: break;
+    }
+}
+
+void GateController::exitState(MainLoopStep state)
+{
+    switch (state) {
+    case MainLoopStep::Closing:                     exitClosing(); break;
+    case MainLoopStep::ClosingNormalStop:           exitClosingNormalStop(); break;
+    case MainLoopStep::Opening:                     exitOpening(); break;
+    case MainLoopStep::OpeningNormalStop:           exitOpeningNormalStop(); break;
+    case MainLoopStep::SafetyCloseAfterClosing:     exitSafetyCloseAfterClosing(); break;
+    case MainLoopStep::SafetyOpenCloseAfterClosing: exitSafetyOpenCloseAfterClosing(); break;
+    case MainLoopStep::SafetyOpenAfterOpening:      exitSafetyOpenAfterOpening(); break;
+    case MainLoopStep::SafetyOpenCloseAfterOpening: exitSafetyOpenCloseAfterOpening(); break;
+    default: break;
     }
 }
 
@@ -246,7 +285,11 @@ Interrupted GateController::interruptedMovement() const
     }
 }
 
-void GateController::stateClosing()
+void GateController::enterClosing()
+{
+}
+
+void GateController::runClosing()
 {
     // 1. Safety transition: exit immediately if triggered
     if (!safety.closeOk()) {
@@ -321,7 +364,15 @@ void GateController::stateClosing()
     }
 }
 
-void GateController::stateClosingNormalStop()
+void GateController::exitClosing()
+{
+}
+
+void GateController::enterClosingNormalStop()
+{
+}
+
+void GateController::runClosingNormalStop()
 {
     stopMotor();   // also clears the ramp
 
@@ -468,7 +519,15 @@ void GateController::stateClosingNormalStop()
     updatePedestrianMode();
 }
 
-void GateController::stateOpening()
+void GateController::exitClosingNormalStop()
+{
+}
+
+void GateController::enterOpening()
+{
+}
+
+void GateController::runOpening()
 {
     // 1. Safety transition: exit immediately if triggered
     if (!safety.openOk()) {
@@ -535,7 +594,15 @@ void GateController::stateOpening()
     }
 }
 
-void GateController::stateOpeningNormalStop()
+void GateController::exitOpening()
+{
+}
+
+void GateController::enterOpeningNormalStop()
+{
+}
+
+void GateController::runOpeningNormalStop()
 {
     stopMotor();   // also clears the ramp
     torqueRetryCounter = 0;
@@ -652,7 +719,15 @@ void GateController::stateOpeningNormalStop()
     updatePedestrianMode();
 }
 
-void GateController::stateSafetyCloseAfterClosing()
+void GateController::exitOpeningNormalStop()
+{
+}
+
+void GateController::enterSafetyCloseAfterClosing()
+{
+}
+
+void GateController::runSafetyCloseAfterClosing()
 {
     stopMotor();   // also clears the ramp
 
@@ -684,7 +759,15 @@ void GateController::stateSafetyCloseAfterClosing()
     }
 }
 
-void GateController::stateSafetyOpenAfterOpening()
+void GateController::exitSafetyCloseAfterClosing()
+{
+}
+
+void GateController::enterSafetyOpenAfterOpening()
+{
+}
+
+void GateController::runSafetyOpenAfterOpening()
 {
     stopMotor();   // also clears the ramp
 
@@ -712,7 +795,15 @@ void GateController::stateSafetyOpenAfterOpening()
     }
 }
 
-void GateController::stateSafetyOpenCloseAfterClosing()
+void GateController::exitSafetyOpenAfterOpening()
+{
+}
+
+void GateController::enterSafetyOpenCloseAfterClosing()
+{
+}
+
+void GateController::runSafetyOpenCloseAfterClosing()
 {
     stopMotor(true);   // also clears the ramp
 
@@ -758,7 +849,15 @@ void GateController::stateSafetyOpenCloseAfterClosing()
     }
 }
 
-void GateController::stateSafetyOpenCloseAfterOpening()
+void GateController::exitSafetyOpenCloseAfterClosing()
+{
+}
+
+void GateController::enterSafetyOpenCloseAfterOpening()
+{
+}
+
+void GateController::runSafetyOpenCloseAfterOpening()
 {
     stopMotor(true);   // also clears the ramp
 
@@ -802,6 +901,10 @@ void GateController::stateSafetyOpenCloseAfterOpening()
     } else {
         setMainLoopStep(MainLoopStep::OpeningNormalStop, "Safety open close after opening normal stop");
     }
+}
+
+void GateController::exitSafetyOpenCloseAfterOpening()
+{
 }
 
 void GateController::startMotor(Direction direction)

@@ -350,6 +350,7 @@ private:
 
     // State machine
     MainLoopStep step = MainLoopStep::Teach;
+    bool stepChanged = false;         ///< goTo() changed the state during this pass: run again right away
     bool completeOpen = false;
     bool completeClose = false;
     bool stopCountSaved = true;
