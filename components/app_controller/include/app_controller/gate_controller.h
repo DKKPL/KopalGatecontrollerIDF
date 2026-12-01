@@ -87,47 +87,140 @@ private:
     void normalOperation();
 
     /**
+     * @brief Go to another state: exit the old one, enter the new one; reason is only for the log
+     *        (was SetMainLoopStep). The new state runs right away, without waiting for an event.
+     */
+    void goTo(MainLoopStep next, const char* reason);
+    /**
+     * @brief Call the enter function of state.
+     */
+    void enterState(MainLoopStep state);
+    /**
+     * @brief Call the run function of the current state (once per pass of the loop).
+     */
+    void runState();
+    /**
+     * @brief Call the exit function of state.
+     */
+    void exitState(MainLoopStep state);
+
+    // Closing
+    /**
+     * @brief Entering Closing.
+     */
+    void enterClosing();
+    /**
      * @brief Closing: watch safeties and stop/limit, keep the motor running (was State_Closing).
      */
-    void stateClosing();
+    void runClosing();
+    /**
+     * @brief Leaving Closing.
+     */
+    void exitClosing();
+
+    // ClosingNormalStop
+    /**
+     * @brief Entering ClosingNormalStop.
+     */
+    void enterClosingNormalStop();
     /**
      * @brief Stopped after closing: finish the stop, then wait for the next command or auto-close
      *        (was State_Closing_normal_stop).
      */
-    void stateClosingNormalStop();
+    void runClosingNormalStop();
+    /**
+     * @brief Leaving ClosingNormalStop.
+     */
+    void exitClosingNormalStop();
+
+    // Opening
+    /**
+     * @brief Entering Opening.
+     */
+    void enterOpening();
     /**
      * @brief Opening: watch safeties and stop/limit, keep the motor running (was State_Opening).
      */
-    void stateOpening();
+    void runOpening();
+    /**
+     * @brief Leaving Opening.
+     */
+    void exitOpening();
+
+    // OpeningNormalStop
+    /**
+     * @brief Entering OpeningNormalStop.
+     */
+    void enterOpeningNormalStop();
     /**
      * @brief Stopped after opening: finish the stop, then wait for the next command or auto-close
      *        (was State_Opening_normal_stop).
      */
-    void stateOpeningNormalStop();
+    void runOpeningNormalStop();
+    /**
+     * @brief Leaving OpeningNormalStop.
+     */
+    void exitOpeningNormalStop();
+
+    // SafetyCloseAfterClosing
+    /**
+     * @brief Entering SafetyCloseAfterClosing.
+     */
+    void enterSafetyCloseAfterClosing();
     /**
      * @brief Photocell or torque limit tripped while closing: back off or wait, as configured
      *        (was State_Safety_Close_Aft_Closing).
      */
-    void stateSafetyCloseAfterClosing();
+    void runSafetyCloseAfterClosing();
+    /**
+     * @brief Leaving SafetyCloseAfterClosing.
+     */
+    void exitSafetyCloseAfterClosing();
+
+    // SafetyOpenAfterOpening
+    /**
+     * @brief Entering SafetyOpenAfterOpening.
+     */
+    void enterSafetyOpenAfterOpening();
     /**
      * @brief Torque limit tripped while opening: back off or wait, as configured
      *        (was State_Safety_Open_Aft_Opening).
      */
-    void stateSafetyOpenAfterOpening();
+    void runSafetyOpenAfterOpening();
+    /**
+     * @brief Leaving SafetyOpenAfterOpening.
+     */
+    void exitSafetyOpenAfterOpening();
+
+    // SafetyOpenCloseAfterClosing
+    /**
+     * @brief Entering SafetyOpenCloseAfterClosing.
+     */
+    void enterSafetyOpenCloseAfterClosing();
     /**
      * @brief Safety edge pressed while closing: stop, wait until clear, then continue as configured
      *        (was State_Safety_Open_Close_Aft_Closing).
      */
-    void stateSafetyOpenCloseAfterClosing();
+    void runSafetyOpenCloseAfterClosing();
+    /**
+     * @brief Leaving SafetyOpenCloseAfterClosing.
+     */
+    void exitSafetyOpenCloseAfterClosing();
+
+    // SafetyOpenCloseAfterOpening
+    /**
+     * @brief Entering SafetyOpenCloseAfterOpening.
+     */
+    void enterSafetyOpenCloseAfterOpening();
     /**
      * @brief Safety edge pressed while opening: stop, wait until clear, then continue as configured
      *        (was State_Safety_Open_Close_Aft_Opening).
      */
-    void stateSafetyOpenCloseAfterOpening();
+    void runSafetyOpenCloseAfterOpening();
     /**
-     * @brief Go to another state; reason is only for the log (was SetMainLoopStep).
+     * @brief Leaving SafetyOpenCloseAfterOpening.
      */
-    void setMainLoopStep(MainLoopStep newStep, const char* reason);
+    void exitSafetyOpenCloseAfterOpening();
     /**
      * @brief Which movement the current safety state interrupted (for the back-off direction).
      */

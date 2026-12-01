@@ -76,6 +76,12 @@ Ze kijkt niet meer elke paar milliseconden of er iets is. Dit is nu interrupt ba
 
 ## Open punten
 
+- **Bekende fout (sinds stap 5, timers)**: als de poort stilstaat, verandert een
+  druk (OSC, Close, ...) wel de toestand, maar de motor start pas bij het
+  volgende event. Vroeger werd de poort elke 100 ms wakker, nu niet meer.
+  Wordt opgelost in de volgende stap (toestanden met enter/exit). **Tot dan niet
+  testen op een echte poort.**
+
 - **Koppelzone bij dicht**: de 1,5 s volle kracht bij het starten in de zone
   komt alleen als de vorige beweging geen sluiting was. Sluiten → stop → sluiten
   krijgt die extra kracht dus niet. Mogelijk blijft de poort dan staan of geeft
