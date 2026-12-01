@@ -48,6 +48,11 @@ public:
     bool tick();
 
     /**
+     * @brief Read the rpm without changing the position (waiting for the motor to coast to a stop).
+     */
+    float measureRpm();
+
+    /**
      * @brief Change where to stop early while moving (pedestrian pressed), or kNoTarget.
      */
     void setTarget(int64_t target);
@@ -72,6 +77,11 @@ public:
 private:
     static constexpr uint32_t kTickMs = 10;        ///< time between two beats
 
+    /**
+     * @brief Take the encoder count since the last read and update the rpm.
+     * @return the count
+     */
+    int32_t readCount();
     /**
      * @brief Read the encoder: position, rpm and (quadrature) the actual direction (was UpdatePositionAndRpm).
      */

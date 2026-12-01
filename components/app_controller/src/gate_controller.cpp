@@ -1,14 +1,11 @@
 #include "app_controller/gate_controller.h"
 
-#include <cmath>
-
 #include "config/advanced_settings.h"
 #include "config/config_storage.h"
 #include "config/public_settings.h"
 #include "config/teach_settings.h"
 #include "esp_log.h"
 #include "signals/signals.h"
-#include "hal_counter/hal_counter.h"
 #include "hal_io/hal_io.h"
 #include "hal_motor/hal_motor.h"
 #include "motor_control/time_util.h"
@@ -25,9 +22,9 @@ static const uint32_t kWakeOnly = kAllEvents & ~kStatePresses &
 GateController::GateController(Io& io, Events& events, Motor& motor, Counter& counter,
                                const PublicSettings& pub, AdvancedSettings& adv,
                                TeachSettings& teach, ConfigStorage& store)
-    : io(io), events(events), motor(motor), counter(counter), pub(pub), adv(adv), teach(teach), store(store),
+    : io(io), events(events), motor(motor), pub(pub), adv(adv), teach(teach), store(store),
       safety(events, adv), safetyActions(motor, io, safety, adv), commands(events), outputs(io, adv),
-      motion(motor, counter, io, adv, events), ramp(motor), teachSeq(*this), lockTimer(events), lightTimer(events), maxRunTimer(events),
+      motion(motor, counter, io, adv, events), teachSeq(*this), lockTimer(events), lightTimer(events), maxRunTimer(events),
       simOpenTimer(events), autoCloseTimer(events)
 {
     // New: blocking waits in these parts refresh the status first, so Modbus sees the outputs change.
@@ -44,7 +41,7 @@ void GateController::applySettingsIfAsked()
 
 const MoveTrace& GateController::getTrace() const
 {
-    return trace;
+    return motion.getTrace();
 }
 
 void GateController::setCompleteCloseHandler(std::function<void()> handler)
@@ -59,7 +56,6 @@ void GateController::setEntryPointHandler(std::function<void()> handler)
 
 void GateController::start()
 {
-    lastUpdateMs = nowMs();
     startIdleTimers();     // count the idle time from startup
 
     xTaskCreate(&GateController::taskEntry, "gate", kTaskStack, this, kTaskPriority, &task);
@@ -218,11 +214,11 @@ void GateController::normalOperation()
 
         publishStatus();    // new: snapshot for Modbus / web
 
-        // Sleep until something new happens: 10 ms while the motor runs (ramp, speed zones, position);
-        // while it is still, only an event wakes it (the timers set Event::Timer).
-        // Presses still waiting for a state are left out of the mask, so they do not wake it again.
+        // Sleep until something new happens: while the motor runs Motion sets Event::Tick every 10 ms,
+        // the timers set Event::Timer. Presses still waiting for a state are left out of the mask,
+        // so they do not wake it again.
         const uint32_t waiting = events.get() & kStatePresses;
-        events.wait(kAllEvents & ~waiting, motion.getMoving() ? kPollIntervalMs : Events::kWaitForever);
+        events.wait(kAllEvents & ~waiting);
     }
 }
 
@@ -326,10 +322,9 @@ void GateController::stateClosing()
 
 void GateController::stateClosingNormalStop()
 {
-    stopMotor();
+    stopMotor();   // also clears the ramp
 
-    // Stop any ramp and reset the torque retry counter
-    ramp.clear();
+    // Reset the torque retry counter
     torqueRetryCounter = 0;
 
     // Post-teach and pedestrian hold
@@ -364,7 +359,7 @@ void GateController::stateClosingNormalStop()
     }
 
     // Wait for the motor to stop
-    while (updatePositionAndRpm(true, false) > 0) {
+    while (static_cast<int>(motion.measureRpm()) > 0) {
         pollAndLatchInputCommands();
         sleepMs(kPollIntervalMs);
     }
@@ -541,9 +536,7 @@ void GateController::stateOpening()
 
 void GateController::stateOpeningNormalStop()
 {
-    stopMotor();
-
-    ramp.clear();
+    stopMotor();   // also clears the ramp
     torqueRetryCounter = 0;
 
     completeOpen = lsoActivatedLatched && !motion.getMoving();
@@ -565,7 +558,7 @@ void GateController::stateOpeningNormalStop()
     }
 
     // Wait for the motor to stop
-    while (updatePositionAndRpm(true, false) > 0) {
+    while (static_cast<int>(motion.measureRpm()) > 0) {
         pollAndLatchInputCommands();
         sleepMs(kPollIntervalMs);
     }
@@ -660,8 +653,7 @@ void GateController::stateOpeningNormalStop()
 
 void GateController::stateSafetyCloseAfterClosing()
 {
-    stopMotor();
-    ramp.clear();
+    stopMotor();   // also clears the ramp
 
     if (safety.pollTorqueLimit()) {
         ++torqueRetryCounter;
@@ -693,8 +685,7 @@ void GateController::stateSafetyCloseAfterClosing()
 
 void GateController::stateSafetyOpenAfterOpening()
 {
-    stopMotor();
-    ramp.clear();
+    stopMotor();   // also clears the ramp
 
     if (safety.pollTorqueLimit()) {
         ++torqueRetryCounter;
@@ -722,8 +713,7 @@ void GateController::stateSafetyOpenAfterOpening()
 
 void GateController::stateSafetyOpenCloseAfterClosing()
 {
-    stopMotor(true);
-    ramp.clear();
+    stopMotor(true);   // also clears the ramp
 
     waitForAllSafetiesOkAndLatchInputs();
 
@@ -769,8 +759,7 @@ void GateController::stateSafetyOpenCloseAfterClosing()
 
 void GateController::stateSafetyOpenCloseAfterOpening()
 {
-    stopMotor(true);
-    ramp.clear();
+    stopMotor(true);   // also clears the ramp
 
     waitForAllSafetiesOkAndLatchInputs();
 

@@ -44,6 +44,18 @@ Ze kijkt niet meer elke paar milliseconden of er iets is. Dit is nu interrupt ba
 - De wachttijden zelf blijven hetzelfde; ze lopen nu juist af in plaats van tot
   100 ms te laat.
 
+## 6. Motorbeweging in een eigen klasse (`Motion`)
+
+- Alles wat de motor tijdens het rijden doet, zit nu in `Motion`: positie
+  (encoder), snelheidszones, helling, koppelzone bij dicht en de trace.
+- De poort zegt alleen nog `start` en `stop`. Tijdens het rijden geeft `Motion`
+  elke 10 ms een tick-event; dat maakt de poort wakker. Er is geen vaste
+  10 ms-wachttijd meer in de lus.
+- De logica van snelheid en koppel is exact dezelfde als voordien.
+- Bestaand gedrag, nu duidelijker zichtbaar: na een stop wacht de poort tot de
+  motor stilstaat. De pulsen tijdens dat uitlopen worden **niet** bij de positie
+  geteld. Na te kijken of dat zo hoort.
+
 ## Te testen op de poort
 
 - Open, Close, OSC en Pedestrian, tijdens het bewegen en in stilstand.
@@ -55,11 +67,24 @@ Ze kijkt niet meer elke paar milliseconden of er iets is. Dit is nu interrupt ba
 - Veiligheidslijst: pas vrij na de ingestelde wachttijd.
 - Modbus coils 1-4 en 9.
 - Register 21 (richting) klopt.
+- Volledig openen en sluiten: vertragen bij het einde, zacht duwen in de
+  koppelzone bij dicht, positie klopt na elke beweging.
+- Pedestrian: stopt op de voetgangerspositie, ook als Pedestrian tijdens het
+  rijden wordt ingedrukt.
+- Teach en het zoeken van de positie na opstarten.
+- De trace-pagina toont de beweging.
+
+## Open punten
+
+- **Koppelzone bij dicht**: de 1,5 s volle kracht bij het starten in de zone
+  komt alleen als de vorige beweging geen sluiting was. Sluiten → stop → sluiten
+  krijgt die extra kracht dus niet. Mogelijk blijft de poort dan staan of geeft
+  ze een koppelalarm. Na te kijken op de poort.
+- **Pulsen tijdens uitlopen** worden niet geteld (zie punt 6).
 
 ## Volgende stappen
 
-1. **Bewegingstaak**: snelheid, helling en positie in een eigen taak. De poort
-   hoeft dan ook tijdens het rijden niet elke 10 ms wakker te worden.
-2. **Toestanden reageren op events**: één plek waar de poort wacht, elke
+1. **Toestanden reageren op events**: één plek waar de poort wacht, elke
    toestand beslist wat hij doet met wat er gebeurd is. Geen wachtlussen meer in
    de toestanden.
+2. Eventueel: `SafetyActions` (terugrijden) en teach ook via `Motion`.

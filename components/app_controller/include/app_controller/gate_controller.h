@@ -14,7 +14,6 @@
 #include "app_controller/teach.h"
 #include "motor_control/motion.h"
 #include "motor_control/move_trace.h"
-#include "motor_control/ramp_generator.h"
 #include "motor_control/safety.h"
 #include "signals/signals.h"
 
@@ -83,7 +82,7 @@ private:
     void run();
     /**
      * @brief The main loop: read inputs, handle safeties, run the current state (was State_NormalOperation).
-     *        Sleeps until an event; at most 10 ms while the motor runs, 100 ms while it is still.
+     *        Sleeps until an event; while the motor runs, Event::Tick wakes it every 10 ms.
      */
     void normalOperation();
 
@@ -232,7 +231,6 @@ private:
     Io& io;
     Events& events;   ///< input levels and events (set by Io and post())
     Motor& motor;
-    Counter& counter;
     const PublicSettings& pub;
     AdvancedSettings& adv;
     TeachSettings& teach;
@@ -243,9 +241,7 @@ private:
     SafetyActions safetyActions;
     GateCommands commands;
     GateOutputs outputs;
-    Motion motion;
-    SpeedRamp ramp;
-    MoveTrace trace;
+    Motion motion;           ///< position, speed zones, ramp and trace of the motor
     TeachSequence teachSeq;
 
     // Limit switches
@@ -257,11 +253,6 @@ private:
     // Pedestrian
     bool pedestrianMode = false;
     bool atPedestrianPosition = false;
-
-    // Motor and position
-    int64_t position = 0;                     ///< pulses, 0 = closed
-    float rpm = 0.0f;
-    int64_t lastUpdateMs = 0;
 
     // State machine
     MainLoopStep step = MainLoopStep::Teach;

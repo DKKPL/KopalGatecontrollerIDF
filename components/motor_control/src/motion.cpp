@@ -21,10 +21,6 @@ void Motion::start(Direction direction, Profile profile, int64_t target)
     if (moving) {
         return;
     }
-    // Created on first use (quadrature: Hall A + B, else Hall A only).
-    if (!counter.isStarted()) {
-        counter.begin(adv.getUseQuadratureEncoder());
-    }
 
     this->profile = profile;
     this->target = target;
@@ -85,8 +81,12 @@ void Motion::setTarget(int64_t target)
     this->target = target;
 }
 
-void Motion::readEncoder()
+int32_t Motion::readCount()
 {
+    // Created on first use (quadrature: Hall A + B, else Hall A only).
+    if (!counter.isStarted()) {
+        counter.begin(adv.getUseQuadratureEncoder());
+    }
     // Read the count and set it back to 0.
     const int32_t count = counter.takeCount();
 
@@ -97,6 +97,18 @@ void Motion::readEncoder()
         rpm = std::fabs(rotationsPerMs * 60.0f * 1000.0f);
     }
     lastReadMs = now;
+    return count;
+}
+
+float Motion::measureRpm()
+{
+    readCount();   // the position is not updated: pulses while coasting out are dropped
+    return rpm;
+}
+
+void Motion::readEncoder()
+{
+    const int32_t count = readCount();
 
     if (adv.getUseQuadratureEncoder()) {
         // Signed count: positive = opening, negative = closing.
