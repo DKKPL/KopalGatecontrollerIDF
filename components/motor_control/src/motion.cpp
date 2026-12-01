@@ -82,3 +82,8 @@ void Motion::setOpenPosition(int64_t openPosition)
 {
     this->openPosition = openPosition;
 }
+
+void Motion::setTarget(int64_t target)
+{
+    this->target = target;
+}

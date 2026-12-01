@@ -328,6 +328,7 @@ void GateController::stateClosing()
         switch (checkPedestrianDirection()) {
         case 1:    // close gate to pedestrian
             pedestrianMode = true;
+            motion.setTarget(pedestrianPulses());
             events.clear(Event::Pedestrian);
             setMainLoopStep(MainLoopStep::Closing, "Pedestrian mode closing");
             break;
@@ -551,6 +552,7 @@ void GateController::stateOpening()
             break;
         case -1:   // open gate to pedestrian
             pedestrianMode = true;
+            motion.setTarget(pedestrianPulses());
             events.clear(Event::Pedestrian);
             setMainLoopStep(MainLoopStep::Opening, "Pedestrian mode opening");
             break;
