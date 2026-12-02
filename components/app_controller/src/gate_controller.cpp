@@ -1171,6 +1171,9 @@ void GateController::startIdleTimers()
 // Lock after the idle timeout, or straight away when fully closed.
 void GateController::engageLockAfterMotorStop()
 {
+    if (untilStandstillTimer.isRunning()) {
+        return;   // motor still running out after the stop
+    }
     if ((lockTimer.isDue() && !motion.getMoving()) ||
         (step == MainLoopStep::ClosingNormalStop && completeClose)) {
         outputs.engageLock();
@@ -1179,6 +1182,9 @@ void GateController::engageLockAfterMotorStop()
 
 void GateController::passageLightOffAfterMotorStop()
 {
+    if (untilStandstillTimer.isRunning()) {
+        return;   // motor still running out after the stop
+    }
     if (outputs.isPassageLightOn() && !motion.getMoving() &&
         (lightTimer.isDue() || completeClose)) {
         outputs.passageLightOff();
