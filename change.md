@@ -133,6 +133,14 @@ Close-druk tijdens het sluiten, net zoals de knoppen op de oude versie (`main`).
 - Teach stopt de ontgrendelbeweging meteen als de poort al aan de eindeloop
   staat (te zien op de testbank).
 
+## 12. Motion-tick in de rijdende toestanden
+
+- `Opening` en `Closing` roepen nu zelf `motion.tick()` op (snelheidszones,
+  helling, trace), op het einde van hun `run`. Vroeger deed de hoofdlus dat voor
+  elke toestand.
+- Alleen in die twee toestanden rijdt `Motion`. De volgorde blijft dezelfde:
+  eerst de toestand, dan de tick. Geen gedragswijziging.
+
 ## Mappings bevroren
 
 - De mappingbestanden in `port-tools` (C# naar C++ per functie) worden niet meer
@@ -171,8 +179,10 @@ Close-druk tijdens het sluiten, net zoals de knoppen op de oude versie (`main`).
 
 ## Volgende stappen
 
-1. Eventueel: teach en het zoeken van de positie als toestand, zonder
-   wachtlussen. Daarna valt ook de extra keuze "alleen rpm / alleen positie" bij
-   het lezen van de encoder weg.
-2. `SafetyActions` (terugrijden, koppelalarm resetten) blijft wachten: kort, en
-   te riskant om zonder poort te testen.
+1. **Testen op een echte poort** (zie "Te testen op de poort").
+2. Bewust **niet** gedaan:
+   - Teach en het zoeken van de positie blijven wachtlussen. Ze lopen alleen bij
+     het opstarten, als er nog niets anders te doen is. Als toestand zou de
+     hoofdlus er uitzonderingen voor nodig hebben.
+   - `SafetyActions` (terugrijden, koppelalarm resetten) blijft wachten: kort, en
+     te riskant om zonder poort te testen.

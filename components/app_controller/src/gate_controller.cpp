@@ -204,9 +204,8 @@ void GateController::normalOperation()
 
         updateAutoCloseTimer();
 
-        runState();
+        runState();         // Opening and Closing also tick Motion (speed zones, ramp, trace)
 
-        motion.tick();      // while moving: speed zones, ramp, trace (was setMotorSpeed + ramp.tick)
         publishStatus();    // new: snapshot for Modbus / web
 
         // The state changed: run the new state right away instead of waiting for an event.
@@ -217,7 +216,7 @@ void GateController::normalOperation()
 
         // Sleep until something new happens: while the motor runs Motion sets Event::Tick every 10 ms,
         // the timers set Event::Timer. Presses still waiting for a state are left out of the mask,
-        // so they do not wake it again.
+        // so they do not wake it again. Events that are already there do not trigger a new wake.
         const uint32_t waiting = events.get() & kStatePresses;
         events.wait(kAllEvents & ~waiting);
     }
@@ -375,6 +374,9 @@ void GateController::runClosing()
             break;
         }
     }
+
+    // 6. While moving: speed zones, ramp, trace (was in the main loop)
+    motion.tick();
 }
 
 void GateController::exitClosing()
@@ -615,6 +617,9 @@ void GateController::runOpening()
             break;
         }
     }
+
+    // 6. While moving: speed zones, ramp, trace (was in the main loop)
+    motion.tick();
 }
 
 void GateController::exitOpening()
