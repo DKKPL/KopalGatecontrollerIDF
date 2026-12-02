@@ -82,6 +82,30 @@ Ze kijkt niet meer elke paar milliseconden of er iets is. Dit is nu interrupt ba
 - Als de poort na de stop nog tot op de eindeloop dicht uitloopt, ziet ze
   "volledig dicht" meteen na het uitlopen, niet pas bij het volgende event.
 
+## 9. Toestanden met enter, run en exit (deel 3: veiligheden)
+
+- De vier veiligheidstoestanden stoppen de motor nu één keer in `enter`.
+- De wachtlus "wacht tot alle veiligheden vrij zijn" is weg. De toestand kijkt
+  bij elk event opnieuw; de fotocel, de veiligheidslijst, het koppelalarm en de
+  wachttijd van de veiligheidslijst maken de poort wakker.
+- Zoals voordien telt alleen een knop die tijdens het wachten wordt ingedrukt.
+- Tijdens het wachten rijdt de poort niet terug als de veiligheidslijst opnieuw
+  geraakt wordt, zoals voordien.
+- Tijdens het wachten blijft het slot open en de gangverlichting aan, ook als
+  hun tijd om is, zoals voordien. De poort staat dan half open en rijdt meestal
+  verder zodra alles vrij is.
+
+## 10. Toestanden met enter, run en exit (deel 4: openen en sluiten)
+
+- `Opening` en `Closing` blijven zoals ze zijn. Ze hadden geen wachtlussen.
+- De motor start in `run`, niet in `enter`. Eerst kijkt de toestand naar de
+  veiligheden, de eindeloopschakelaars, een stopknop en de voetgangerspositie.
+  Pas als niets de beweging tegenhoudt, start de motor. In `enter` zou de motor
+  eerst starten (licht aan, ontgrendelen) en meteen weer stoppen.
+- `startMotor` doet niets meer zodra de motor draait, dus hij start toch maar
+  één keer.
+- Hiermee is stap "toestanden reageren op events" klaar.
+
 ## Mappings bevroren
 
 - De mappingbestanden in `port-tools` (C# naar C++ per functie) worden niet meer
@@ -96,6 +120,8 @@ Ze kijkt niet meer elke paar milliseconden of er iets is. Dit is nu interrupt ba
   de volgende beweging.
 - Gangverlichting gaat uit na de ingestelde tijd.
 - Veiligheidslijst: pas vrij na de ingestelde wachttijd.
+- Fotocel, veiligheidslijst en koppelalarm tijdens openen en sluiten, met elke
+  instelling (wachten of omkeren, hervatten of stoppen).
 - Modbus coils 1-4 en 9.
 - Register 21 (richting) klopt.
 - Volledig openen en sluiten: vertragen bij het einde, zacht duwen in de
@@ -115,9 +141,6 @@ Ze kijkt niet meer elke paar milliseconden of er iets is. Dit is nu interrupt ba
 
 ## Volgende stappen
 
-1. **Veiligheidstoestanden** (4 stuks): het werk dat één keer moet gebeuren naar
-   `enter`, en de wachtlus "wacht tot alle veiligheden vrij zijn" eruit.
-2. **Openen en sluiten**: het starten van de motor naar `enter`.
-3. Eventueel: `SafetyActions` (terugrijden), het ontgrendelen en teach ook
-   zonder wachtlussen. Daarna valt ook de extra keuze "alleen rpm / alleen
-   positie" bij het lezen van de encoder weg.
+1. Eventueel: `SafetyActions` (terugrijden, koppelalarm resetten), het
+   ontgrendelen en teach ook zonder wachtlussen. Daarna valt ook de extra keuze
+   "alleen rpm / alleen positie" bij het lezen van de encoder weg.

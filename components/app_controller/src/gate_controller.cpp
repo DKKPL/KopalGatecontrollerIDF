@@ -191,14 +191,17 @@ void GateController::normalOperation()
         passageLightOffAfterMotorStop();
 
         // While auto-close is on and SF_C is triggered, the lock and light wait; they count again from when it clears.
-        const bool holdIdle = commands.autoClose && !safety.closeOk() && !motion.getMoving();
-        if (holdIdle) {
-            lockTimer.stop();
-            lightTimer.stop();
-        } else if (idleHeld && !motion.getMoving()) {
-            startIdleTimers();
+        // Not during a safety wait: there the lock and light wait until the safeties are clear (as before).
+        if (!waitingForSafeties) {
+            const bool holdIdle = commands.autoClose && !safety.closeOk() && !motion.getMoving();
+            if (holdIdle) {
+                lockTimer.stop();
+                lightTimer.stop();
+            } else if (idleHeld && !motion.getMoving()) {
+                startIdleTimers();
+            }
+            idleHeld = holdIdle;
         }
-        idleHeld = holdIdle;
 
         updateAutoCloseTimer();
 
@@ -1183,8 +1186,8 @@ void GateController::startIdleTimers()
 // Lock after the idle timeout, or straight away when fully closed.
 void GateController::engageLockAfterMotorStop()
 {
-    if (untilStandstillTimer.isRunning()) {
-        return;   // motor still running out after the stop
+    if (untilStandstillTimer.isRunning() || waitingForSafeties) {
+        return;   // motor still running out after the stop, or waiting for the safeties
     }
     if ((lockTimer.isDue() && !motion.getMoving()) ||
         (step == MainLoopStep::ClosingNormalStop && completeClose)) {
@@ -1194,8 +1197,8 @@ void GateController::engageLockAfterMotorStop()
 
 void GateController::passageLightOffAfterMotorStop()
 {
-    if (untilStandstillTimer.isRunning()) {
-        return;   // motor still running out after the stop
+    if (untilStandstillTimer.isRunning() || waitingForSafeties) {
+        return;   // motor still running out after the stop, or waiting for the safeties
     }
     if (outputs.isPassageLightOn() && !motion.getMoving() &&
         (lightTimer.isDue() || completeClose)) {
