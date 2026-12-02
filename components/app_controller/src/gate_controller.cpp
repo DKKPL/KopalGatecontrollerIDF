@@ -1058,6 +1058,7 @@ void GateController::stopMotor(bool forceStop)
         startTimer.stop();
         startStep = StartStep::Idle;
         motor.setRun(false);   // ends the unlock movement
+        outputs.engageLock();  // this start released the lock: lock again, so the next start does the unlock move again
         ESP_LOGI(TAG, "Start cancelled before the motor ran.");
     }
 

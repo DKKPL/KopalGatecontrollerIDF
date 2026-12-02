@@ -182,6 +182,38 @@ werkte, wordt het hier opgelost.
 - Nu: na elke poging draait de toestand meteen opnieuw, zoals `main`, tot het
   alarm weg is of het maximum bereikt is.
 
+**D. Een druk kon verloren gaan (zelden)**
+- Voor het slapen kijkt de poort welke drukken (Open, Close, OSC, Pedestrian)
+  nog wachten. Die maken haar niet opnieuw wakker.
+- Fout: een druk die net binnenkwam ná de toestand, maar vóór die controle,
+  telde ook als "wacht al". Hij maakte de poort niet wakker. In stilstand bleef
+  hij liggen tot het volgende event.
+- Nu: alleen drukken die de toestand al gezien heeft, tellen als wachtend. Een
+  druk die tijdens de doorgang binnenkomt, maakt de poort altijd wakker.
+
+**E. Knoppen: bewust 40 ms (niet veranderd)**
+- OSC, Close, Open en Pedestrian worden pas na 40 ms stabiel gelezen. `main`
+  las de pin elke 10 ms, dus een druk komt nu tot 30 ms later. Dat merkt
+  niemand: de poort rijdt in 30 ms hooguit 1 à 1,5 cm verder bij een stop.
+- Een puls korter dan 40 ms telt niet. Afstandsbedieningen, parlofoons en
+  toegangscontroles geven pulsen van 100 ms tot 1 s; die werken.
+- 40 ms houdt storingen en contactdender op lange kabels tegen. Een valse
+  OSC-druk is erger dan 30 ms vertraging.
+- Veiligheden en eindeloopschakelaars blijven op 5 ms. Modbus-coils gaan niet
+  via deze vertraging.
+
+**F. Slot weer dicht na een afgebroken start**
+- Bij een start gaat het slot eerst open, dan volgt de voorwaarschuwing en (bij
+  openen met een elektromagneetslot) de ontgrendelbeweging.
+- Fout: een stop tijdens de voorwaarschuwing liet het slot open, zonder dat de
+  ontgrendelbeweging gedaan was. De volgende start zag "niet op slot" en sloeg
+  de ontgrendelbeweging over.
+- Nu: wordt de start afgebroken, dan gaat het slot meteen weer dicht en het
+  zwaailicht uit. De volgende start ontgrendelt opnieuw, met de
+  ontgrendelbeweging.
+- Op `main` kon een start niet afgebroken worden (de poort wachtte blind); de
+  ontgrendelbeweging werd dus altijd gedaan.
+
 ## Te testen op de poort
 
 - Open, Close, OSC en Pedestrian, tijdens het bewegen en in stilstand.
@@ -190,7 +222,8 @@ werkte, wordt het hier opgelost.
 - Slot na de inactiviteitstijd, met de voorwaarschuwing van het zwaailicht bij
   de volgende beweging.
 - Een stopknop of de fotocel tijdens de voorwaarschuwing: de motor start niet,
-  het slot sluit later weer na de inactiviteitstijd.
+  het slot sluit meteen weer en het zwaailicht gaat uit. Daarna openen: weer
+  ontgrendelen, met de ontgrendelbeweging.
 - Openen met een elektromagneetslot: de korte ontgrendelbeweging naar dicht.
 - Gangverlichting gaat uit na de ingestelde tijd.
 - Veiligheidslijst: pas vrij na de ingestelde wachttijd.
@@ -209,6 +242,7 @@ werkte, wordt het hier opgelost.
 - Volledig dicht: het slot sluit meteen. Meteen weer openen geeft de
   voorwaarschuwing en (bij een elektromagneetslot) de ontgrendelbeweging.
 - Koppelalarm dat aan blijft: de poort probeert tot het maximum en stopt dan.
+- Knoppen en afstandsbediening: elke druk telt (pulsen van minstens 40 ms).
 
 ## Open punten
 
