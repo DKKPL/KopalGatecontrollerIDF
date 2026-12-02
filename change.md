@@ -165,6 +165,14 @@ werkte, wordt het hier opgelost.
 - Nu: ze telt alleen als de 10 ms-timer afloopt, zoals `main` (eerste keer
   10 ms na de stop, daarna elke 10 ms).
 
+**B. Slot sloot niet meteen na volledig dicht**
+- Fout: de poort keek naar het slot bovenaan de lus, toen de motor nog
+  uitliep. Na de stilstand kwam er geen event meer, dus het slot sloot pas bij
+  het volgende event (lichttimer, slottimer, knop). Wie snel opnieuw opende,
+  kreeg geen voorwaarschuwing en geen ontgrendelbeweging.
+- Nu: zodra de motor stilstaat, kijkt de poort meteen naar het slot (en dan
+  naar het licht), zoals `main`.
+
 ## Te testen op de poort
 
 - Open, Close, OSC en Pedestrian, tijdens het bewegen en in stilstand.
@@ -189,6 +197,8 @@ werkte, wordt het hier opgelost.
 - De trace-pagina toont de beweging.
 - Stop tijdens het rijden (OSC): slot, licht en een volgende knop wachten tot
   de motor echt stilstaat.
+- Volledig dicht: het slot sluit meteen. Meteen weer openen geeft de
+  voorwaarschuwing en (bij een elektromagneetslot) de ontgrendelbeweging.
 
 ## Open punten
 

@@ -442,6 +442,8 @@ void GateController::runClosingNormalStop()
         untilStandstillTimer.stop();
     }
 
+    // Standstill: lock and light now (the call at the top of the pass came while the motor still ran out)
+    engageLockAfterMotorStop();
     passageLightOffAfterMotorStop();
 
     // Save the stop counter if it changed
@@ -672,6 +674,8 @@ void GateController::runOpeningNormalStop()
         untilStandstillTimer.stop();
     }
 
+    // Standstill: lock and light now (the call at the top of the pass came while the motor still ran out)
+    engageLockAfterMotorStop();
     passageLightOffAfterMotorStop();
 
     if (!stopCountSaved) {
