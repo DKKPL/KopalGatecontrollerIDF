@@ -25,7 +25,7 @@ GateController::GateController(Io& io, Events& events, Motor& motor, Counter& co
     : io(io), events(events), motor(motor), pub(pub), adv(adv), teach(teach), store(store),
       safety(events, adv), safetyActions(motor, io, safety, adv), commands(events), outputs(io, adv),
       motion(motor, counter, io, adv, events), teachSeq(*this), lockTimer(events), lightTimer(events), maxRunTimer(events),
-      simOpenTimer(events), autoCloseTimer(events)
+      simOpenTimer(events), autoCloseTimer(events), untilStandstillTimer(events, Event::Tick)
 {
     // New: blocking waits in these parts refresh the status first, so Modbus sees the outputs change.
     outputs.setWaitHandler([this] { publishStatus(); });
@@ -376,10 +376,6 @@ void GateController::exitClosing()
 
 void GateController::enterClosingNormalStop()
 {
-}
-
-void GateController::runClosingNormalStop()
-{
     stopMotor();   // also clears the ramp
 
     // Reset the torque retry counter
@@ -391,6 +387,11 @@ void GateController::runClosingNormalStop()
     }
     closeAfterTeach = false;
 
+    untilStandstillTimer.startPeriodic(kPollIntervalMs);   // check the motor run-out every 10 ms
+}
+
+void GateController::runClosingNormalStop()
+{
     completeClose = lscActivatedLatched && !motion.getMoving();
 
     if (completeClose) {
@@ -416,10 +417,12 @@ void GateController::runClosingNormalStop()
         return;
     }
 
-    // Wait for the motor to stop
-    while (updatePositionAndRpm(true, false) > 0) {
-        pollAndLatchInputCommands();
-        sleepMs(kPollIntervalMs);
+    // Wait for the motor to stop: check again at the next tick
+    if (untilStandstillTimer.isRunning()) {
+        if (motion.readEncoder(true, false) > 0) {
+            return;
+        }
+        untilStandstillTimer.stop();
     }
 
     passageLightOffAfterMotorStop();
@@ -527,6 +530,7 @@ void GateController::runClosingNormalStop()
 
 void GateController::exitClosingNormalStop()
 {
+    untilStandstillTimer.stop();
 }
 
 void GateController::enterOpening()

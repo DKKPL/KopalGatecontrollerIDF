@@ -367,6 +367,7 @@ private:
     EventTimer maxRunTimer;          ///< longest time one movement may run
     EventTimer simOpenTimer;         ///< duration test: delay before the simulated open
     EventTimer autoCloseTimer;       ///< auto-close delay; counts while auto-close is on and nothing blocks it
+    EventTimer untilStandstillTimer; ///< sets Event::Tick every 10 ms in a NormalStop state until the motor stands still
 
     // Task plumbing
     TaskHandle_t task = nullptr;

@@ -142,8 +142,8 @@ void TeachSequence::reestablishGatePosition()
     } else if (atClose) {
         g.motion.setPosition(0);
         ESP_LOGI(TAG, "Gate detected at close limit. Setting counterTotal = 0.");
+        g.closeAfterTeach = true;   // before goTo: enterClosingNormalStop() reads it
         g.goTo(MainLoopStep::ClosingNormalStop, "Position close after power-up");
-        g.closeAfterTeach = true;
     } else {
         // Unknown position: close to LSC with all safeties active (blocks until there).
         ESP_LOGI(TAG, "Gate position unknown. Closing to LSC for safe re-homing.");
