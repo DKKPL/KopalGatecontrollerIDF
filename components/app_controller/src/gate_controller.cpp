@@ -182,7 +182,9 @@ void GateController::normalOperation()
 
         safety.pollPhotocell();
         safety.pollSafetyEdge();
-        safetyActions.handleSafetyEdgeIfNeeded(adv.getBtAftSe(), interruptedMovement(), motion.getOpening());
+        if (!waitingForSafeties) {   // not during a safety wait (the old wait loop did not do it either)
+            safetyActions.handleSafetyEdgeIfNeeded(adv.getBtAftSe(), interruptedMovement(), motion.getOpening());
+        }
         safety.pollTorqueLimit();
 
         engageLockAfterMotorStop();
@@ -780,6 +782,7 @@ void GateController::runSafetyCloseAfterClosing()
 
 void GateController::exitSafetyCloseAfterClosing()
 {
+    waitingForSafeties = false;   // the loop handles the safety edge again
 }
 
 void GateController::enterSafetyOpenAfterOpening()
@@ -821,17 +824,20 @@ void GateController::runSafetyOpenAfterOpening()
 
 void GateController::exitSafetyOpenAfterOpening()
 {
+    waitingForSafeties = false;   // the loop handles the safety edge again
 }
 
 void GateController::enterSafetyOpenCloseAfterClosing()
 {
+    stopMotor(true);   // also clears the ramp
+    waitingForSafeties = false;
 }
 
 void GateController::runSafetyOpenCloseAfterClosing()
 {
-    stopMotor(true);   // also clears the ramp
-
-    waitForAllSafetiesOkAndLatchInputs();
+    if (!allSafetiesOkAgain()) {
+        return;   // still waiting: a safety input or its timer wakes the gate
+    }
 
     // Latched commands first
     if (events.isSet(Event::Open)) {
@@ -875,17 +881,20 @@ void GateController::runSafetyOpenCloseAfterClosing()
 
 void GateController::exitSafetyOpenCloseAfterClosing()
 {
+    waitingForSafeties = false;   // the loop handles the safety edge again
 }
 
 void GateController::enterSafetyOpenCloseAfterOpening()
 {
+    stopMotor(true);   // also clears the ramp
+    waitingForSafeties = false;
 }
 
 void GateController::runSafetyOpenCloseAfterOpening()
 {
-    stopMotor(true);   // also clears the ramp
-
-    waitForAllSafetiesOkAndLatchInputs();
+    if (!allSafetiesOkAgain()) {
+        return;   // still waiting: a safety input or its timer wakes the gate
+    }
 
     // Latched commands first
     if (events.isSet(Event::Open)) {
@@ -929,6 +938,7 @@ void GateController::runSafetyOpenCloseAfterOpening()
 
 void GateController::exitSafetyOpenCloseAfterOpening()
 {
+    waitingForSafeties = false;   // the loop handles the safety edge again
 }
 
 void GateController::startMotor(Direction direction)
@@ -1138,18 +1148,6 @@ bool GateController::ensureSafetyAndResume(Direction direction)
     return false;
 }
 
-void GateController::waitForAllSafetiesOkAndLatchInputs()
-{
-    events.clearMask(kStatePresses);
-    commands.update();
-
-    while (!safety.allOk()) {
-        sleepMs(kPollIntervalMs);
-        pollAndLatchInputCommands();   // keep latching buttons and remote commands
-        pollSafetyInputs();
-    }
-}
-
 bool GateController::allSafetiesOkAgain()
 {
     // First call starts the wait: only presses after this count
@@ -1161,15 +1159,6 @@ bool GateController::allSafetiesOkAgain()
     }
     pollSafetyInputs();   // as in the old wait loop (also resets a torque alarm, with backtrack)
     return safety.allOk();
-}
-
-void GateController::pollAndLatchInputCommands()
-{
-    commands.update();
-
-    applySettingsIfAsked();   // was PollRemoteCommands()
-    updateAutoCloseTimer();
-    publishStatus();
 }
 
 void GateController::updateAutoCloseTimer()

@@ -285,21 +285,11 @@ private:
      */
     bool ensureSafetyAndResume(Direction direction);
     /**
-     * @brief Wait until all safeties are clear, remembering button presses meanwhile
-     *        (was WaitForAllSafetiesOkAndLatchInputs).
-     */
-    void waitForAllSafetiesOkAndLatchInputs();
-    /**
      * @brief Wait for all safeties without blocking: the first call starts the wait (only presses after
      *        it count), every call checks again.
      * @return true once all safeties are clear
      */
     bool allSafetiesOkAgain();
-    /**
-     * @brief During a blocking wait: apply Open-wins, settings and the auto-close timer; presses stay
-     *        set as events (was PollAndLatchInputCommands).
-     */
-    void pollAndLatchInputCommands();
     /**
      * @brief Re-apply the motor-disable setting when the web page saved the settings (was PollRemoteCommands).
      */
