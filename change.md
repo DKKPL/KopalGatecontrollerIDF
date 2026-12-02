@@ -214,6 +214,19 @@ werkte, wordt het hier opgelost.
 - Op `main` kon een start niet afgebroken worden (de poort wachtte blind); de
   ontgrendelbeweging werd dus altijd gedaan.
 
+**G. Open of Close tijdens het rijden in de andere richting: stoppen en omkeren**
+- `main`: Close tijdens het openen stopte de poort. Na de stilstand las ze de
+  knop opnieuw; die was meestal nog ingedrukt, dus de poort sloot. Zo ook Open
+  tijdens het sluiten. Een heel korte druk stopte alleen.
+- Fout (sinds de events): de druk werd gewist bij de stop. De poort stopte
+  alleen; voor omkeren was een tweede druk nodig.
+- Nu: de druk blijft bewaard. Na de stilstand keert de poort om, hoe kort de
+  druk ook was. Ook Modbus Open/Close doet dit (op `main` reed de poort eerst
+  volledig open en sloot dan).
+- Open wint: Close en dan nog Open tijdens het uitlopen geeft openen.
+- OSC blijft zoals op `main`: één druk is één stap (stoppen, pas bij de
+  volgende druk de andere kant op).
+
 ## Te testen op de poort
 
 - Open, Close, OSC en Pedestrian, tijdens het bewegen en in stilstand.
@@ -243,6 +256,8 @@ werkte, wordt het hier opgelost.
   voorwaarschuwing en (bij een elektromagneetslot) de ontgrendelbeweging.
 - Koppelalarm dat aan blijft: de poort probeert tot het maximum en stopt dan.
 - Knoppen en afstandsbediening: elke druk telt (pulsen van minstens 40 ms).
+- Close tijdens het openen: stoppen, uitlopen, dan sluiten. Open tijdens het
+  sluiten: stoppen, dan openen. OSC tijdens het rijden: alleen stoppen.
 
 ## Open punten
 

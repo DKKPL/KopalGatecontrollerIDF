@@ -324,7 +324,7 @@ void GateController::runClosing()
     // 2. Stop/limit transition: exit immediately if triggered
     if (events.isSet(Event::Osc) || events.isSet(Event::Open) || lscActivated) {
         ESP_LOGI(TAG, "Stop/limit triggered");
-        events.clear(Event::Open);
+        // Open is kept: ClosingNormalStop opens after the motor stands still (stop, then reverse)
         events.clear(Event::Osc);
         if (lscActivated) {
             motion.setPosition(0);
@@ -496,6 +496,7 @@ void GateController::runClosingNormalStop()
 
         if (!lsoActivated) {   // only if the gate is not fully open
             events.clear(Event::Osc);   // new movement starts: drop pending OSC
+            events.clear(Event::Close); // open wins: a kept Close would stop the opening at once
             if (checkPedestrianDirection() == -1 && events.getLevel(Level::PedestrianHeld)) {
                 pedestrianMode = true;
             }
@@ -577,7 +578,7 @@ void GateController::runOpening()
     // 2. Stop/limit transition: exit immediately if triggered
     if (events.isSet(Event::Osc) || events.isSet(Event::Close) || lsoActivated) {
         ESP_LOGI(TAG, "Stop/limit triggered");
-        events.clear(Event::Close);
+        // Close is kept: OpeningNormalStop closes after the motor stands still (stop, then reverse)
         events.clear(Event::Osc);
         pedestrianMode = false;
         goTo(MainLoopStep::OpeningNormalStop, "Stop/limit triggered during opening");
@@ -717,6 +718,7 @@ void GateController::runOpeningNormalStop()
 
         if (!lsoActivated) {
             events.clear(Event::Osc);
+            events.clear(Event::Close); // open wins: a kept Close would stop the opening at once
             if (checkPedestrianDirection() == -1 && events.getLevel(Level::PedestrianHeld)) {
                 pedestrianMode = true;
             }
