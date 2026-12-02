@@ -610,13 +610,14 @@ void GateController::exitOpening()
 
 void GateController::enterOpeningNormalStop()
 {
+    stopMotor();   // also clears the ramp
+    torqueRetryCounter = 0;
+
+    untilStandstillTimer.startPeriodic(kPollIntervalMs);   // check the motor run-out every 10 ms
 }
 
 void GateController::runOpeningNormalStop()
 {
-    stopMotor();   // also clears the ramp
-    torqueRetryCounter = 0;
-
     completeOpen = lsoActivatedLatched && !motion.getMoving();
 
     if (lsoActivated && completeOpen) {
@@ -635,10 +636,12 @@ void GateController::runOpeningNormalStop()
         return;
     }
 
-    // Wait for the motor to stop
-    while (updatePositionAndRpm(true, false) > 0) {
-        pollAndLatchInputCommands();
-        sleepMs(kPollIntervalMs);
+    // Wait for the motor to stop: check again at the next tick
+    if (untilStandstillTimer.isRunning()) {
+        if (motion.readEncoder(true, false) > 0) {
+            return;
+        }
+        untilStandstillTimer.stop();
     }
 
     passageLightOffAfterMotorStop();
@@ -731,6 +734,7 @@ void GateController::runOpeningNormalStop()
 
 void GateController::exitOpeningNormalStop()
 {
+    untilStandstillTimer.stop();
 }
 
 void GateController::enterSafetyCloseAfterClosing()
