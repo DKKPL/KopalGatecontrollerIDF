@@ -87,9 +87,20 @@ Close-druk tijdens het sluiten, net zoals de knoppen op de oude versie (`main`).
 - Slot en gangverlichting wachten ook tot de motor stilstaat, zoals voordien.
 
 **Gedrag dat verandert (klein):**
-- De veiligheidslijst wordt tijdens het uitlopen al afgehandeld, niet pas erna.
-- Als de poort na de stop nog tot op de eindeloop dicht uitloopt, ziet ze
-  "volledig dicht" meteen na het uitlopen, niet pas bij het volgende event.
+
+Na een stop loopt de motor nog even uit. Vroeger stond de poort tijdens dat
+uitlopen in een wachtlus en deed ze niets anders. Nu werkt ze gewoon door.
+
+- **Veiligheidslijst geraakt tijdens het uitlopen.**
+  - Vroeger: de poort reageerde pas als de motor stilstond (bv. kort
+    terugrijden).
+  - Nu: ze reageert meteen, nog tijdens het uitlopen.
+- **Eindeloop dicht bereikt tijdens het uitlopen.**
+  - Vroeger: de poort merkte "volledig dicht" pas bij het volgende event (een
+    knop, een timer, ...). Tot dan deed ze niet wat bij "dicht" hoort: het
+    koppelalarm resetten, de wifi-timer starten, de duurtest verder zetten, de
+    voorwaarschuwing bij de volgende start klaarzetten.
+  - Nu: ze merkt het meteen zodra de motor stilstaat.
 
 ## 9. Toestanden met enter, run en exit (deel 3: veiligheden)
 
@@ -141,10 +152,18 @@ Close-druk tijdens het sluiten, net zoals de knoppen op de oude versie (`main`).
 - Alleen in die twee toestanden rijdt `Motion`. De volgorde blijft dezelfde:
   eerst de toestand, dan de tick. Geen gedragswijziging.
 
-## Mappings bevroren
+## 13. Vergelijking met `main`: fouten opgelost
 
-- De mappingbestanden in `port-tools` (C# naar C++ per functie) worden niet meer
-  bijgewerkt. Ze kloppen nog tot en met punt 7. Vanaf nu is deze repo de enige bron.
+De firmware is vergeleken met de laatste versie op `main`. Waar ze slechter
+werkte, wordt het hier opgelost.
+
+**A. Stilstand na een stop te vroeg gezien**
+- Na een stop kijkt de poort of de motor stilstaat door encoderpulsen te tellen.
+- Fout: ze telde ook bij andere events (knop, Modbus). Dan was het tijdvenster
+  soms maar 1 ms, met 0 pulsen, dus "stilstand" terwijl de motor nog uitliep.
+  Bij de eerste controle na de stop was het venster bijna altijd te kort.
+- Nu: ze telt alleen als de 10 ms-timer afloopt, zoals `main` (eerste keer
+  10 ms na de stop, daarna elke 10 ms).
 
 ## Te testen op de poort
 
@@ -168,6 +187,8 @@ Close-druk tijdens het sluiten, net zoals de knoppen op de oude versie (`main`).
   rijden wordt ingedrukt.
 - Teach en het zoeken van de positie na opstarten.
 - De trace-pagina toont de beweging.
+- Stop tijdens het rijden (OSC): slot, licht en een volgende knop wachten tot
+  de motor echt stilstaat.
 
 ## Open punten
 

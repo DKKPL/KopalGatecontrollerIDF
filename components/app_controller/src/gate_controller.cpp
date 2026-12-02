@@ -390,7 +390,7 @@ void GateController::enterClosingNormalStop()
     // Reset the torque retry counter
     torqueRetryCounter = 0;
 
-    untilStandstillTimer.startPeriodic(kPollIntervalMs);   // check the motor run-out every 10 ms
+    untilStandstillTimer.start(kPollIntervalMs);   // first run-out check 10 ms after the stop (as before)
 }
 
 void GateController::runClosingNormalStop()
@@ -429,9 +429,14 @@ void GateController::runClosingNormalStop()
         return;
     }
 
-    // Wait for the motor to stop: check again at the next tick
+    // Wait for the motor to stop: measure only when the 10 ms timer fired, not on other wakes
+    // (a shorter window can count 0 pulses while the motor still runs out)
     if (untilStandstillTimer.isRunning()) {
+        return;
+    }
+    if (untilStandstillTimer.isDue()) {
         if (motion.readEncoder(true, false) > 0) {
+            untilStandstillTimer.start(kPollIntervalMs);
             return;
         }
         untilStandstillTimer.stop();
@@ -631,7 +636,7 @@ void GateController::enterOpeningNormalStop()
     stopMotor();   // also clears the ramp
     torqueRetryCounter = 0;
 
-    untilStandstillTimer.startPeriodic(kPollIntervalMs);   // check the motor run-out every 10 ms
+    untilStandstillTimer.start(kPollIntervalMs);   // first run-out check 10 ms after the stop (as before)
 }
 
 void GateController::runOpeningNormalStop()
@@ -654,9 +659,14 @@ void GateController::runOpeningNormalStop()
         return;
     }
 
-    // Wait for the motor to stop: check again at the next tick
+    // Wait for the motor to stop: measure only when the 10 ms timer fired, not on other wakes
+    // (a shorter window can count 0 pulses while the motor still runs out)
     if (untilStandstillTimer.isRunning()) {
+        return;
+    }
+    if (untilStandstillTimer.isDue()) {
         if (motion.readEncoder(true, false) > 0) {
+            untilStandstillTimer.start(kPollIntervalMs);
             return;
         }
         untilStandstillTimer.stop();
@@ -1227,7 +1237,9 @@ void GateController::startIdleTimers()
 bool GateController::holdLockAndLight() const
 {
     // Motor still running out after a stop, waiting for the safeties, or a start busy (pre-warning, unlock movement)
-    return untilStandstillTimer.isRunning() || waitingForSafeties || startStep != StartStep::Idle;
+    // (the run-out timer is due between firing and the next check)
+    return untilStandstillTimer.isRunning() || untilStandstillTimer.isDue() || waitingForSafeties ||
+           startStep != StartStep::Idle;
 }
 
 void GateController::engageLockAfterMotorStop()
