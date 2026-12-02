@@ -1140,6 +1140,19 @@ void GateController::waitForAllSafetiesOkAndLatchInputs()
     }
 }
 
+bool GateController::allSafetiesOkAgain()
+{
+    // First call starts the wait: only presses after this count
+    if (!waitingForSafeties) {
+        waitingForSafeties = true;
+        events.clearMask(kStatePresses);
+        commands.update();
+        return safety.allOk();
+    }
+    pollSafetyInputs();   // as in the old wait loop (also resets a torque alarm, with backtrack)
+    return safety.allOk();
+}
+
 void GateController::pollAndLatchInputCommands()
 {
     commands.update();

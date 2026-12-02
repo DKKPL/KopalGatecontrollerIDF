@@ -290,6 +290,12 @@ private:
      */
     void waitForAllSafetiesOkAndLatchInputs();
     /**
+     * @brief Wait for all safeties without blocking: the first call starts the wait (only presses after
+     *        it count), every call checks again.
+     * @return true once all safeties are clear
+     */
+    bool allSafetiesOkAgain();
+    /**
      * @brief During a blocking wait: apply Open-wins, settings and the auto-close timer; presses stay
      *        set as events (was PollAndLatchInputCommands).
      */
@@ -356,6 +362,7 @@ private:
     bool stopCountSaved = true;
     bool justClosed = false;
     int torqueRetryCounter = 0;
+    bool waitingForSafeties = false;  ///< a safety state started waiting until all safeties are clear
     bool closeAfterTeach = false;
     bool restartRequested = false;
     bool skipHomingOnNextEntry = false;

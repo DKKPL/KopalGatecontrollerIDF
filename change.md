@@ -1,6 +1,6 @@
 # Wijzigingen
 
-Status (2026-12-01): alles bouwt, board B start op en haalt de Modbus-test (47/47).
+Status (2026-12-02): alles bouwt, board B start op en haalt de Modbus-test (47/47).
 Nog **niet getest op een echte poort**.
 
 ## 1. Fouten in de poortlogica opgelost
@@ -67,6 +67,21 @@ Ze kijkt niet meer elke paar milliseconden of er iets is. Dit is nu interrupt ba
 - **Fout opgelost**: sinds stap 5 (timers) startte een druk vanuit stilstand de
   motor pas bij het volgende event. Nu start hij meteen.
 
+## 8. Toestanden met enter, run en exit (deel 2: stoppen)
+
+- `ClosingNormalStop` en `OpeningNormalStop` stoppen de motor nu één keer in
+  `enter`, niet meer bij elk event. Ook de teller voor koppel-pogingen en de
+  controle na teach staan nu in `enter`.
+- De wachtlus "wacht tot de motor stilstaat" is weg. Een timer maakt de poort
+  elke 10 ms wakker tot de motor stilstaat; daarna gaat de toestand verder zoals
+  voordien. Een knop die tijdens het uitlopen wordt ingedrukt, telt daarna nog.
+- Slot en gangverlichting wachten ook tot de motor stilstaat, zoals voordien.
+
+**Gedrag dat verandert (klein):**
+- De veiligheidslijst wordt tijdens het uitlopen al afgehandeld, niet pas erna.
+- Als de poort na de stop nog tot op de eindeloop dicht uitloopt, ziet ze
+  "volledig dicht" meteen na het uitlopen, niet pas bij het volgende event.
+
 ## Mappings bevroren
 
 - De mappingbestanden in `port-tools` (C# naar C++ per functie) worden niet meer
@@ -100,9 +115,9 @@ Ze kijkt niet meer elke paar milliseconden of er iets is. Dit is nu interrupt ba
 
 ## Volgende stappen
 
-1. **Toestanden reageren op events (deel 2)**: het werk dat maar één keer moet
-   gebeuren naar `enter`, en de wachtlussen uit de toestanden halen (stoppen,
-   wachten op de veiligheden, openen/sluiten). Daarna valt ook de extra keuze
-   "alleen rpm / alleen positie" bij het lezen van de encoder weg.
-2. Eventueel: `SafetyActions` (terugrijden), het ontgrendelen en teach ook
-   zonder wachtlussen.
+1. **Veiligheidstoestanden** (4 stuks): het werk dat één keer moet gebeuren naar
+   `enter`, en de wachtlus "wacht tot alle veiligheden vrij zijn" eruit.
+2. **Openen en sluiten**: het starten van de motor naar `enter`.
+3. Eventueel: `SafetyActions` (terugrijden), het ontgrendelen en teach ook
+   zonder wachtlussen. Daarna valt ook de extra keuze "alleen rpm / alleen
+   positie" bij het lezen van de encoder weg.
