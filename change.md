@@ -173,6 +173,15 @@ werkte, wordt het hier opgelost.
 - Nu: zodra de motor stilstaat, kijkt de poort meteen naar het slot (en dan
   naar het licht), zoals `main`.
 
+**C. Koppelalarm bleef hangen in een veiligheidstoestand**
+- Na een koppelalarm probeert de poort het alarm te resetten, tot het maximum
+  aantal pogingen. Daarna gaat ze naar stop.
+- Fout: na één poging sliep de poort. Bleef het alarm aan zonder dat de pin
+  veranderde, dan kwam er geen event en geen nieuwe poging. De poort bleef in
+  de veiligheidstoestand staan (motor stil).
+- Nu: na elke poging draait de toestand meteen opnieuw, zoals `main`, tot het
+  alarm weg is of het maximum bereikt is.
+
 ## Te testen op de poort
 
 - Open, Close, OSC en Pedestrian, tijdens het bewegen en in stilstand.
@@ -199,6 +208,7 @@ werkte, wordt het hier opgelost.
   de motor echt stilstaat.
 - Volledig dicht: het slot sluit meteen. Meteen weer openen geeft de
   voorwaarschuwing en (bij een elektromagneetslot) de ontgrendelbeweging.
+- Koppelalarm dat aan blijft: de poort probeert tot het maximum en stopt dan.
 
 ## Open punten
 

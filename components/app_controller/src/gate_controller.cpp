@@ -204,6 +204,7 @@ void GateController::normalOperation()
 
         updateAutoCloseTimer();
 
+        const uint32_t pressesBefore = events.get() & kStatePresses;   // the presses this state run sees
         runState();         // Opening and Closing also tick Motion (speed zones, ramp, trace)
 
         publishStatus();    // new: snapshot for Modbus / web
@@ -217,7 +218,8 @@ void GateController::normalOperation()
         // Sleep until something new happens: while the motor runs Motion sets Event::Tick every 10 ms,
         // the timers set Event::Timer. Presses still waiting for a state are left out of the mask,
         // so they do not wake it again. Events that are already there do not trigger a new wake.
-        const uint32_t waiting = events.get() & kStatePresses;
+        // Only presses the state already saw count as waiting: one that came during this pass still wakes it.
+        const uint32_t waiting = pressesBefore & events.get();
         events.wait(kAllEvents & ~waiting);
     }
 }
@@ -784,6 +786,7 @@ void GateController::runSafetyCloseAfterClosing()
 
         // Always perform the reset/backtrack, even on the last retry
         safetyActions.resetTorqueLimitIfTriggered(adv.getBtAftTqLmt(), interruptedMovement(), motion.getOpening());
+        events.set(Event::Tick);   // run this state again, as the old loop did, even if the alarm pin does not change
 
         if (torqueRetryCounter > adv.getTorqueRetryMaxCount()) {
             ESP_LOGI(TAG, "Safety retry max reached. Stopping further retries.");
@@ -829,6 +832,7 @@ void GateController::runSafetyOpenAfterOpening()
         ESP_LOGI(TAG, "Safety retry count: %d/%d", torqueRetryCounter, adv.getTorqueRetryMaxCount());
 
         safetyActions.resetTorqueLimitIfTriggered(adv.getBtAftTqLmt(), interruptedMovement(), motion.getOpening());
+        events.set(Event::Tick);   // run this state again, as the old loop did, even if the alarm pin does not change
 
         if (torqueRetryCounter > adv.getTorqueRetryMaxCount()) {
             ESP_LOGI(TAG, "Safety retry max reached. Stopping further retries.");
