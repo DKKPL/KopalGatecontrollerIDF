@@ -784,13 +784,14 @@ void GateController::exitSafetyCloseAfterClosing()
 
 void GateController::enterSafetyOpenAfterOpening()
 {
+    stopMotor();   // also clears the ramp
+    waitingForSafeties = false;
 }
 
 void GateController::runSafetyOpenAfterOpening()
 {
-    stopMotor();   // also clears the ramp
-
-    if (safety.pollTorqueLimit()) {
+    // Once the wait has started, the torque alarm is handled there (as in the old wait loop)
+    if (!waitingForSafeties && safety.pollTorqueLimit()) {
         ++torqueRetryCounter;
         ESP_LOGI(TAG, "Safety retry count: %d/%d", torqueRetryCounter, adv.getTorqueRetryMaxCount());
 
@@ -806,10 +807,14 @@ void GateController::runSafetyOpenAfterOpening()
     if (!adv.getWaitSoDo()) {
         goTo(MainLoopStep::Closing, "Safety open after opening interrupt");
     } else if (adv.getSafetyResume()) {
-        waitForAllSafetiesOkAndLatchInputs();
+        if (!allSafetiesOkAgain()) {
+            return;   // still waiting: a safety input or its timer wakes the gate
+        }
         goTo(MainLoopStep::Opening, "Safety open after opening resume");
     } else {
-        waitForAllSafetiesOkAndLatchInputs();
+        if (!allSafetiesOkAgain()) {
+            return;   // still waiting: a safety input or its timer wakes the gate
+        }
         goTo(MainLoopStep::OpeningNormalStop, "Safety open after opening normal stop");
     }
 }
