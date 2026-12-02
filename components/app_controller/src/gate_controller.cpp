@@ -302,6 +302,9 @@ void GateController::enterClosing()
 
 void GateController::runClosing()
 {
+    // Already closing: a Close press means nothing (it would close the gate again after the next stop)
+    events.clear(Event::Close);
+
     // 1. Safety transition: exit immediately if triggered
     if (!safety.closeOk()) {
         ESP_LOGI(TAG, "Safety triggered: SF_C()");
@@ -386,17 +389,20 @@ void GateController::enterClosingNormalStop()
     // Reset the torque retry counter
     torqueRetryCounter = 0;
 
-    // Post-teach and pedestrian hold
-    if (closeAfterTeach && events.getLevel(Level::PedestrianHeld) && !commands.autoClose) {
-        events.set(Event::Pedestrian);
-    }
-    closeAfterTeach = false;
-
     untilStandstillTimer.startPeriodic(kPollIntervalMs);   // check the motor run-out every 10 ms
 }
 
 void GateController::runClosingNormalStop()
 {
+    // Pedestrian held at power-up (e.g. a time switch): the gate only moves on a new press,
+    // so make one press, once, after teach or power-up. Then the gate opens to the pedestrian position.
+    // This must be in run, not in enter: at power-up enter runs while teach is still busy, and
+    // normalOperation() clears all events after that, so the press would be lost.
+    if (closeAfterTeach && events.getLevel(Level::PedestrianHeld) && !commands.autoClose) {
+        events.set(Event::Pedestrian);
+    }
+    closeAfterTeach = false;
+
     completeClose = lscActivatedLatched && !motion.getMoving();
 
     if (completeClose) {
@@ -544,6 +550,9 @@ void GateController::enterOpening()
 
 void GateController::runOpening()
 {
+    // Already opening: an Open press means nothing (it would reopen the gate after the next stop)
+    events.clear(Event::Open);
+
     // 1. Safety transition: exit immediately if triggered
     if (!safety.openOk()) {
         ESP_LOGI(TAG, "Safety triggered: SF_O()");

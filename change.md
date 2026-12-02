@@ -34,6 +34,11 @@ Ze kijkt niet meer elke paar milliseconden of er iets is. Dit is nu interrupt ba
   doet. Zonder druk volgt de poort de instellingen: verder rijden, stoppen of
   omkeren. Een knop die al vóór het wachten werd ingehouden, telt niet meer.
 
+**Fout opgelost** (gevonden met de simulator): Open drukken tijdens het openen
+bleef bewaard. Open, Open en dan Close liet de poort kort stoppen en daarna
+opnieuw openen. Nu vergeet de poort een Open-druk tijdens het openen en een
+Close-druk tijdens het sluiten, net zoals de knoppen op de oude versie (`main`).
+
 ## 5. Timers in plaats van de klok vergelijken
 
 - Elke wachttijd is nu een timer die zelf afloopt en de poort wakker maakt:
@@ -70,8 +75,12 @@ Ze kijkt niet meer elke paar milliseconden of er iets is. Dit is nu interrupt ba
 ## 8. Toestanden met enter, run en exit (deel 2: stoppen)
 
 - `ClosingNormalStop` en `OpeningNormalStop` stoppen de motor nu één keer in
-  `enter`, niet meer bij elk event. Ook de teller voor koppel-pogingen en de
-  controle na teach staan nu in `enter`.
+  `enter`, niet meer bij elk event. Ook de teller voor koppel-pogingen staat nu
+  in `enter`.
+- De controle na teach ("Pedestrian ingehouden bij opstarten") blijft in `run`.
+  In `enter` werd het Pedestrian-event bij opstarten meteen weer gewist, omdat
+  `enter` dan nog tijdens teach loopt. **Fout opgelost** (gevonden met de
+  simulator).
 - De wachtlus "wacht tot de motor stilstaat" is weg. Een timer maakt de poort
   elke 10 ms wakker tot de motor stilstaat; daarna gaat de toestand verder zoals
   voordien. Een knop die tijdens het uitlopen wordt ingedrukt, telt daarna nog.
