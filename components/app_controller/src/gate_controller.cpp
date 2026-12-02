@@ -25,10 +25,9 @@ GateController::GateController(Io& io, Events& events, Motor& motor, Counter& co
     : io(io), events(events), motor(motor), pub(pub), adv(adv), teach(teach), store(store),
       safety(events, adv), safetyActions(motor, io, safety, adv), commands(events), outputs(io, adv),
       motion(motor, counter, io, adv, events), teachSeq(*this), lockTimer(events), lightTimer(events), maxRunTimer(events),
-      simOpenTimer(events), autoCloseTimer(events), untilStandstillTimer(events, Event::Tick)
+      simOpenTimer(events), autoCloseTimer(events), untilStandstillTimer(events, Event::Tick), startTimer(events)
 {
     // New: blocking waits in these parts refresh the status first, so Modbus sees the outputs change.
-    outputs.setWaitHandler([this] { publishStatus(); });
     safetyActions.setWaitHandler([this] { publishStatus(); });
 }
 
@@ -970,15 +969,32 @@ void GateController::startMotor(Direction direction)
         outputs.passageLightOn();
     }
 
-    // 3. Unlock if needed
-    if (outputs.isLocked()) {
+    // 3. Unlock if needed. Does not block: a step that waits starts startTimer and returns;
+    //    when it runs out the state calls startMotor() again and it goes on with the next step.
+    if (startTimer.isRunning()) {
+        return;   // pre-warning or unlock movement still busy
+    }
+
+    if (startStep == StartStep::Idle && outputs.isLocked()) {
         ESP_LOGI(TAG, "[StartMotor] Lock is engaged, unlocking...");
 
         const bool preWarning = lockTimer.isDue() || justClosed;
-        outputs.disengageLock(preWarning ? pub.getBeaconPreWarningTime() * 1000 : 0);
+        outputs.disengageLock();
         if (preWarning) {
             justClosed = false;
         }
+
+        // Beacon pre-warning before the gate moves
+        startStep = StartStep::PreWarning;
+        const int preWarningMs = preWarning ? pub.getBeaconPreWarningTime() * 1000 : 0;
+        if (preWarningMs > 0) {
+            startTimer.start(static_cast<uint32_t>(preWarningMs));
+            return;
+        }
+    }
+
+    if (startStep == StartStep::PreWarning) {
+        startStep = StartStep::UnlockMove;
 
         // Unlock movement: briefly drive in the close direction to free the solenoid
         if (direction == Direction::Open && adv.getSolenoidMagnet()) {
@@ -987,10 +1003,11 @@ void GateController::startMotor(Direction direction)
             motor.setTorque(adv.getTqOps());
             motor.setDirection(Direction::Close);
             motor.setRun(true);
-            publishStatus();   // new: keep the Modbus status current during the wait
-            sleepMs(adv.getUnlckMoveTime());
+            startTimer.start(static_cast<uint32_t>(adv.getUnlckMoveTime()));
+            return;
         }
     }
+    startStep = StartStep::Idle;
 
     // 4. Start the movement with the speed profile of this state
     Motion::Profile profile = Motion::Profile::Slow;
@@ -1012,8 +1029,17 @@ void GateController::startMotor(Direction direction)
 
 void GateController::stopMotor(bool forceStop)
 {
+    // A start still busy (pre-warning or unlock movement) is cancelled; it counts as a stop.
+    const bool wasStarting = startStep != StartStep::Idle;
+    if (wasStarting) {
+        startTimer.stop();
+        startStep = StartStep::Idle;
+        motor.setRun(false);   // ends the unlock movement
+        ESP_LOGI(TAG, "Start cancelled before the motor ran.");
+    }
+
     // Always drops the ramp and the beat, even when not moving.
-    const bool wasMoving = motion.getMoving();
+    const bool wasMoving = motion.getMoving() || wasStarting;
     motion.stop(forceStop);
 
     if (!wasMoving) {
@@ -1193,10 +1219,16 @@ void GateController::startIdleTimers()
 }
 
 // Lock after the idle timeout, or straight away when fully closed.
+bool GateController::holdLockAndLight() const
+{
+    // Motor still running out after a stop, waiting for the safeties, or a start busy (pre-warning, unlock movement)
+    return untilStandstillTimer.isRunning() || waitingForSafeties || startStep != StartStep::Idle;
+}
+
 void GateController::engageLockAfterMotorStop()
 {
-    if (untilStandstillTimer.isRunning() || waitingForSafeties) {
-        return;   // motor still running out after the stop, or waiting for the safeties
+    if (holdLockAndLight()) {
+        return;
     }
     if ((lockTimer.isDue() && !motion.getMoving()) ||
         (step == MainLoopStep::ClosingNormalStop && completeClose)) {
@@ -1206,8 +1238,8 @@ void GateController::engageLockAfterMotorStop()
 
 void GateController::passageLightOffAfterMotorStop()
 {
-    if (untilStandstillTimer.isRunning() || waitingForSafeties) {
-        return;   // motor still running out after the stop, or waiting for the safeties
+    if (holdLockAndLight()) {
+        return;
     }
     if (outputs.isPassageLightOn() && !motion.getMoving() &&
         (lightTimer.isDue() || completeClose)) {

@@ -115,6 +115,24 @@ Close-druk tijdens het sluiten, net zoals de knoppen op de oude versie (`main`).
   één keer.
 - Hiermee is stap "toestanden reageren op events" klaar.
 
+## 11. Motor starten zonder te wachten
+
+- Vroeger wachtte de poort bij het starten: eerst de voorwaarschuwing van het
+  zwaailicht (bv. 7 s), dan de ontgrendelbeweging. Tijdens dat wachten zag ze
+  geen knoppen en geen veiligheden.
+- Nu doet `startMotor` één stap, start een timer en gaat terug. Als de timer
+  afloopt, gaat hij verder met de volgende stap. De stappen, de volgorde en de
+  tijden blijven hetzelfde.
+- Een stop (bv. OSC) of een veiligheid tijdens de voorwaarschuwing stopt de
+  start nu **voordat** de motor draait. Daarna lopen de tijden voor slot,
+  gangverlichting en autoclose zoals na een gewone stop.
+- Slot en gangverlichting blijven zoals ze zijn tijdens het starten.
+
+**Gedrag dat verandert:**
+- Vroeger startte de motor toch even en stopte dan meteen. Nu start hij niet.
+- Teach stopt de ontgrendelbeweging meteen als de poort al aan de eindeloop
+  staat (te zien op de testbank).
+
 ## Mappings bevroren
 
 - De mappingbestanden in `port-tools` (C# naar C++ per functie) worden niet meer
@@ -127,6 +145,9 @@ Close-druk tijdens het sluiten, net zoals de knoppen op de oude versie (`main`).
 - Autoclose na de ingestelde tijd, ook na het vrijkomen van de fotocel.
 - Slot na de inactiviteitstijd, met de voorwaarschuwing van het zwaailicht bij
   de volgende beweging.
+- Een stopknop of de fotocel tijdens de voorwaarschuwing: de motor start niet,
+  het slot sluit later weer na de inactiviteitstijd.
+- Openen met een elektromagneetslot: de korte ontgrendelbeweging naar dicht.
 - Gangverlichting gaat uit na de ingestelde tijd.
 - Veiligheidslijst: pas vrij na de ingestelde wachttijd.
 - Fotocel, veiligheidslijst en koppelalarm tijdens openen en sluiten, met elke
@@ -150,6 +171,8 @@ Close-druk tijdens het sluiten, net zoals de knoppen op de oude versie (`main`).
 
 ## Volgende stappen
 
-1. Eventueel: `SafetyActions` (terugrijden, koppelalarm resetten), het
-   ontgrendelen en teach ook zonder wachtlussen. Daarna valt ook de extra keuze
-   "alleen rpm / alleen positie" bij het lezen van de encoder weg.
+1. Eventueel: teach en het zoeken van de positie als toestand, zonder
+   wachtlussen. Daarna valt ook de extra keuze "alleen rpm / alleen positie" bij
+   het lezen van de encoder weg.
+2. `SafetyActions` (terugrijden, koppelalarm resetten) blijft wachten: kort, en
+   te riskant om zonder poort te testen.

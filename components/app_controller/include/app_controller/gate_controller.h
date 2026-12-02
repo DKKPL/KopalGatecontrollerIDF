@@ -72,6 +72,15 @@ private:
     static constexpr UBaseType_t kTaskPriority = 10;
 
     /**
+     * @brief Where startMotor() is in starting the motor; each waiting step ends with startTimer.
+     */
+    enum class StartStep : uint8_t {
+        Idle,         ///< no start busy
+        PreWarning,   ///< unlocked, beacon on: waiting the pre-warning time
+        UnlockMove,   ///< driving briefly toward close to free the solenoid lock
+    };
+
+    /**
      * @brief FreeRTOS entry point; calls run() on the controller passed as arg.
      */
     static void taskEntry(void* arg);
@@ -228,6 +237,7 @@ private:
 
     /**
      * @brief Unlock if needed, switch the light on and start the motor in direction (was StartMotor).
+     *        Does not block: call it on every pass; it goes on after the pre-warning and the unlock move.
      */
     void startMotor(Direction direction);
     /**
@@ -304,6 +314,11 @@ private:
     void startIdleTimers();
 
     /**
+     * @brief True while the lock and light must keep their state: the motor runs out, a safety wait
+     *        runs, or a start is busy.
+     */
+    bool holdLockAndLight() const;
+    /**
      * @brief Lock the gate once it has been still long enough, or right away when fully closed.
      */
     void engageLockAfterMotorStop();
@@ -352,6 +367,7 @@ private:
     bool stopCountSaved = true;
     bool justClosed = false;
     int torqueRetryCounter = 0;
+    StartStep startStep = StartStep::Idle;  ///< where startMotor() is in starting the motor
     bool waitingForSafeties = false;  ///< a safety state started waiting until all safeties are clear
     bool closeAfterTeach = false;
     bool restartRequested = false;
@@ -365,6 +381,7 @@ private:
     EventTimer simOpenTimer;         ///< duration test: delay before the simulated open
     EventTimer autoCloseTimer;       ///< auto-close delay; counts while auto-close is on and nothing blocks it
     EventTimer untilStandstillTimer; ///< sets Event::Tick every 10 ms in a NormalStop state until the motor stands still
+    EventTimer startTimer;           ///< startMotor(): pre-warning time, then the unlock move time
 
     // Task plumbing
     TaskHandle_t task = nullptr;
