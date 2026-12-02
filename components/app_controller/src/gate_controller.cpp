@@ -1215,10 +1215,11 @@ bool GateController::ensureSafetyAndResume(Direction direction)
 
 bool GateController::allSafetiesOkAgain()
 {
-    // First call starts the wait: only presses after this count
+    // First call starts the wait: only presses after this count.
+    // Pedestrian is kept: Closing sets it itself when the photocell trips in the pedestrian zone (back to that position after the wait)
     if (!waitingForSafeties) {
         waitingForSafeties = true;
-        events.clearMask(kStatePresses);
+        events.clearMask(kStatePresses & ~Events::bit(Event::Pedestrian));
         commands.update();
         return safety.allOk();
     }

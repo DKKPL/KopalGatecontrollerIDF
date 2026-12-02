@@ -235,9 +235,21 @@ werkte, wordt het hier opgelost.
 - Coil 9 (autoclose aan/uit) is een instelling, geen beweging. Die blijft nu
   bewaard en telt na teach. Twee keer coil 9 tijdens teach telt als één keer.
 
+**I. Fotocel in de voetgangerszone: terug naar de voetgangerspositie**
+- `main`: de poort sluit vanuit de voetgangerspositie en de fotocel wordt
+  onderbroken in de voetgangerszone. De poort onthoudt dan zelf een
+  Pedestrian. Na het wachten op de veiligheden gaat de poort terug naar de
+  voetgangerspositie.
+- Fout: het wachten wiste alle drukken, ook die Pedestrian. De poort sloot
+  dan helemaal (alleen met "wachten op veiligheden" aan).
+- Nu: Pedestrian blijft bewaard bij de start van het wachten, zoals op `main`.
+  Open, Close en OSC van vóór het wachten tellen nog altijd niet.
+
 ## Te testen op de poort
 
 - Open, Close, OSC en Pedestrian, tijdens het bewegen en in stilstand.
+- Sluiten vanuit de voetgangerspositie, fotocel in de voetgangerszone (met
+  "wachten op veiligheden" aan): na vrijgave terug naar de voetgangerspositie.
 - Open ingehouden: autoclose start niet, Close en Pedestrian doen niets.
 - Autoclose na de ingestelde tijd, ook na het vrijkomen van de fotocel.
 - Slot na de inactiviteitstijd, met de voorwaarschuwing van het zwaailicht bij
