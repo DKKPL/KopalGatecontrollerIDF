@@ -205,6 +205,12 @@ void GateController::normalOperation()
         motion.tick();      // while moving: speed zones, ramp, trace (was setMotorSpeed + ramp.tick)
         publishStatus();    // new: snapshot for Modbus / web
 
+        // The state changed: run the new state right away instead of waiting for an event.
+        if (stepChanged) {
+            stepChanged = false;
+            continue;
+        }
+
         // Sleep until something new happens: while the motor runs Motion sets Event::Tick every 10 ms,
         // the timers set Event::Timer. Presses still waiting for a state are left out of the mask,
         // so they do not wake it again.
@@ -356,7 +362,7 @@ void GateController::runClosing()
             events.clear(Event::Pedestrian);
             goTo(MainLoopStep::ClosingNormalStop, "Pedestrian mode closing complete");
             break;
-        case -1:   // open gate to pedestrian (both flags stay set, stateClosingNormalStop() uses them)
+        case -1:   // open gate to pedestrian (both flags stay set, runClosingNormalStop() uses them)
             pedestrianMode = true;
             goTo(MainLoopStep::ClosingNormalStop, "Pedestrian mode opening");
             break;

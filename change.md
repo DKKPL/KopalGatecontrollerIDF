@@ -56,6 +56,22 @@ Ze kijkt niet meer elke paar milliseconden of er iets is. Dit is nu interrupt ba
   motor stilstaat. De pulsen tijdens dat uitlopen worden **niet** bij de positie
   geteld. Na te kijken of dat zo hoort.
 
+## 7. Toestanden met enter, run en exit (deel 1)
+
+- Elke toestand heeft nu drie functies: `enter` (één keer bij het binnenkomen),
+  `run` (bij elk event) en `exit` (één keer bij het verlaten). `enter` en `exit`
+  zijn nog leeg.
+- `goTo(volgende, reden)` wisselt van toestand: eerst `exit` van de oude, dan
+  `enter` van de nieuwe.
+- Na een wissel draait de nieuwe toestand meteen, zonder op een event te wachten.
+- **Fout opgelost**: sinds stap 5 (timers) startte een druk vanuit stilstand de
+  motor pas bij het volgende event. Nu start hij meteen.
+
+## Mappings bevroren
+
+- De mappingbestanden in `port-tools` (C# naar C++ per functie) worden niet meer
+  bijgewerkt. Ze kloppen nog tot en met punt 7. Vanaf nu is deze repo de enige bron.
+
 ## Te testen op de poort
 
 - Open, Close, OSC en Pedestrian, tijdens het bewegen en in stilstand.
@@ -76,12 +92,6 @@ Ze kijkt niet meer elke paar milliseconden of er iets is. Dit is nu interrupt ba
 
 ## Open punten
 
-- **Bekende fout (sinds stap 5, timers)**: als de poort stilstaat, verandert een
-  druk (OSC, Close, ...) wel de toestand, maar de motor start pas bij het
-  volgende event. Vroeger werd de poort elke 100 ms wakker, nu niet meer.
-  Wordt opgelost in de volgende stap (toestanden met enter/exit). **Tot dan niet
-  testen op een echte poort.**
-
 - **Koppelzone bij dicht**: de 1,5 s volle kracht bij het starten in de zone
   komt alleen als de vorige beweging geen sluiting was. Sluiten → stop → sluiten
   krijgt die extra kracht dus niet. Mogelijk blijft de poort dan staan of geeft
@@ -90,7 +100,9 @@ Ze kijkt niet meer elke paar milliseconden of er iets is. Dit is nu interrupt ba
 
 ## Volgende stappen
 
-1. **Toestanden reageren op events**: één plek waar de poort wacht, elke
-   toestand beslist wat hij doet met wat er gebeurd is. Geen wachtlussen meer in
-   de toestanden.
-2. Eventueel: `SafetyActions` (terugrijden) en teach ook via `Motion`.
+1. **Toestanden reageren op events (deel 2)**: het werk dat maar één keer moet
+   gebeuren naar `enter`, en de wachtlussen uit de toestanden halen (stoppen,
+   wachten op de veiligheden, openen/sluiten). Daarna valt ook de extra keuze
+   "alleen rpm / alleen positie" bij het lezen van de encoder weg.
+2. Eventueel: `SafetyActions` (terugrijden), het ontgrendelen en teach ook
+   zonder wachtlussen.
