@@ -156,7 +156,8 @@ void GateController::normalOperation()
     int64_t lastPrintMs = 0;
 
     // Presses during teach or homing are not commands (the old polling did not see them either).
-    events.clearMask(kAllEvents & ~Events::bit(Event::ApplySettings));
+    // Settings stay: web settings and the Modbus auto-close toggle (coil 9) are handled after teach.
+    events.clearMask(kAllEvents & ~Events::bit(Event::ApplySettings) & ~Events::bit(Event::AutoCloseToggle));
 
     // Main operation loop: read inputs, update state, dispatch the state handler, sleep until an event.
     while (!restartRequested) {

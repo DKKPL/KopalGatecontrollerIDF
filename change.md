@@ -227,6 +227,14 @@ werkte, wordt het hier opgelost.
 - OSC blijft zoals op `main`: één druk is één stap (stoppen, pas bij de
   volgende druk de andere kant op).
 
+**H. Modbus tijdens teach en opstarten**
+- `main`: Modbus-commando's tijdens teach of het zoeken van de positie werden
+  bewaard en daarna uitgevoerd.
+- Nu: bewegingen (coils 1-4) tijdens teach tellen niet. Een Open van een minuut
+  geleden die na teach plots uitgevoerd wordt, is gevaarlijk. Bewust zo.
+- Coil 9 (autoclose aan/uit) is een instelling, geen beweging. Die blijft nu
+  bewaard en telt na teach. Twee keer coil 9 tijdens teach telt als één keer.
+
 ## Te testen op de poort
 
 - Open, Close, OSC en Pedestrian, tijdens het bewegen en in stilstand.
