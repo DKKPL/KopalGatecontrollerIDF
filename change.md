@@ -163,3 +163,14 @@ Nog wel wachtlussen: teach en het zoeken van de positie na opstarten, en
      het opstarten, als er nog niets anders te doen is.
    - `SafetyActions` (terugrijden, koppelalarm resetten) blijft wachten: kort, en
      te riskant om zonder poort te veranderen.
+
+## 11. Opruimen `gate_controller.cpp` (dubbele code)
+
+Stap per stap, zoals gekozen op de reviewpagina "Gate Controller Cleanup".
+Het gedrag van de poort verandert niet.
+
+- **p1** (2026-12-07): de keuze bij een Pedestrian-druk (naar de
+  voetgangerspositie, of helemaal dicht als de poort er al staat) stond 4 keer
+  in de code. Nu is het één functie: `moveToPedestrianPosition()`. In de twee
+  veiligheidslijst-toestanden is de logtekst korter ("after safety" valt weg).
+  Bouwt. Nog **niet** getest op het board (niet aangesloten).

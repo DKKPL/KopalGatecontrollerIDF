@@ -283,6 +283,10 @@ private:
      * @brief Switch pedestrian mode on while the button is held, off at the pedestrian opening.
      */
     void updatePedestrianMode();
+    /**
+     * @brief Pedestrian press: go to the pedestrian position, or close fully when already there.
+     */
+    void moveToPedestrianPosition();
 
     /**
      * @brief Read all safety inputs and clear a torque alarm if one is on (was PollSafetyInputs).

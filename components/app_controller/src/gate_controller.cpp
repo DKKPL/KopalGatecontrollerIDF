@@ -539,12 +539,7 @@ void GateController::runClosingNormalStop()
     if (events.isSet(Event::Pedestrian)) {
         events.clear(Event::Pedestrian);
         events.clear(Event::Osc);
-
-        switch (checkPedestrianDirection()) {
-        case 1:  pedestrianMode = true;  goTo(MainLoopStep::Closing, "Pedestrian mode closing"); break;
-        case 0:  pedestrianMode = false; goTo(MainLoopStep::Closing, "Pedestrian mode closing complete"); break;
-        case -1: pedestrianMode = true;  goTo(MainLoopStep::Opening, "Pedestrian mode opening"); break;
-        }
+        moveToPedestrianPosition();
         return;
     }
 
@@ -757,12 +752,7 @@ void GateController::runOpeningNormalStop()
     if (events.isSet(Event::Pedestrian)) {
         events.clear(Event::Pedestrian);
         events.clear(Event::Osc);
-
-        switch (checkPedestrianDirection()) {
-        case 1:  pedestrianMode = true;  goTo(MainLoopStep::Closing, "Pedestrian mode closing"); break;
-        case 0:  pedestrianMode = false; goTo(MainLoopStep::Closing, "Pedestrian mode closing complete"); break;
-        case -1: pedestrianMode = true;  goTo(MainLoopStep::Opening, "Pedestrian mode opening"); break;
-        }
+        moveToPedestrianPosition();
         return;
     }
 
@@ -898,11 +888,7 @@ void GateController::runSafetyOpenCloseAfterClosing()
     if (events.isSet(Event::Pedestrian)) {
         atPedestrianPosition = false;
         events.clear(Event::Pedestrian);
-        switch (checkPedestrianDirection()) {
-        case 1:  pedestrianMode = true;  goTo(MainLoopStep::Closing, "Pedestrian mode closing after safety"); break;
-        case 0:  pedestrianMode = false; goTo(MainLoopStep::Closing, "Pedestrian mode closing complete after safety"); break;
-        case -1: pedestrianMode = true;  goTo(MainLoopStep::Opening, "Pedestrian mode opening after safety"); break;
-        }
+        moveToPedestrianPosition();
         return;
     }
 
@@ -955,11 +941,7 @@ void GateController::runSafetyOpenCloseAfterOpening()
     if (events.isSet(Event::Pedestrian)) {
         atPedestrianPosition = false;
         events.clear(Event::Pedestrian);
-        switch (checkPedestrianDirection()) {
-        case 1:  pedestrianMode = true;  goTo(MainLoopStep::Closing, "Pedestrian mode closing after safety"); break;
-        case 0:  pedestrianMode = false; goTo(MainLoopStep::Closing, "Pedestrian mode closing complete after safety"); break;
-        case -1: pedestrianMode = true;  goTo(MainLoopStep::Opening, "Pedestrian mode opening after safety"); break;
-        }
+        moveToPedestrianPosition();
         return;
     }
 
@@ -1179,6 +1161,16 @@ void GateController::updatePedestrianMode()
         pedestrianMode = false;
     } else if (events.getLevel(Level::PedestrianHeld)) {
         pedestrianMode = true;
+    }
+}
+
+// Pedestrian press: go to the pedestrian position, or close fully when already there.
+void GateController::moveToPedestrianPosition()
+{
+    switch (checkPedestrianDirection()) {
+    case 1:  pedestrianMode = true;  goTo(MainLoopStep::Closing, "Pedestrian mode closing"); break;
+    case 0:  pedestrianMode = false; goTo(MainLoopStep::Closing, "Pedestrian mode closing complete"); break;
+    case -1: pedestrianMode = true;  goTo(MainLoopStep::Opening, "Pedestrian mode opening"); break;
     }
 }
 
