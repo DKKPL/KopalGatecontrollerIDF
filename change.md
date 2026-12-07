@@ -184,3 +184,9 @@ Het gedrag van de poort verandert niet.
   binnen de marge van 0,1 m). De functie is weg; `updatePedestrianMode()`
   gebruikt nu `checkPedestrianDirection()`. Bouwt. Nog **niet** getest op het
   board (niet aangesloten).
+- **p4** (2026-12-07): twee `goTo()`-oproepen naar de toestand waarin de poort
+  al stond (Closing in `runClosing()`, Opening in `runOpening()`) deden niets.
+  Ze zijn weg. Bouwt. Nog **niet** getest op het board (niet aangesloten).
+- **b1** (2026-12-07): nieuwe functies `getMoveStep(opening)` (Opening of
+  Closing) en `getStopStep(opening)` (OpeningNormalStop of ClosingNormalStop).
+  Nog niet gebruikt; de volgende stappen (s1, s2, n5, m1) gebruiken ze. Bouwt.

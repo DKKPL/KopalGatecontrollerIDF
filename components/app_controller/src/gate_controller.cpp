@@ -297,6 +297,16 @@ Interrupted GateController::interruptedMovement() const
     }
 }
 
+MainLoopStep GateController::getMoveStep(bool opening) const
+{
+    return opening ? MainLoopStep::Opening : MainLoopStep::Closing;
+}
+
+MainLoopStep GateController::getStopStep(bool opening) const
+{
+    return opening ? MainLoopStep::OpeningNormalStop : MainLoopStep::ClosingNormalStop;
+}
+
 void GateController::enterClosing()
 {
 }
@@ -355,11 +365,10 @@ void GateController::runClosing()
     // 5. Pedestrian mode handling
     if (events.isSet(Event::Pedestrian)) {
         switch (checkPedestrianDirection()) {
-        case 1:    // close gate to pedestrian
+        case 1:    // close gate to pedestrian (keep closing, stopAtPedestrianPosition() stops it there)
             pedestrianMode = true;
             motion.setTarget(pedestrianPulses());
             events.clear(Event::Pedestrian);
-            goTo(MainLoopStep::Closing, "Pedestrian mode closing");
             break;
         case 0:    // close gate completely
             events.clear(Event::Pedestrian);
@@ -603,11 +612,10 @@ void GateController::runOpening()
             events.clear(Event::Pedestrian);
             goTo(MainLoopStep::OpeningNormalStop, "Pedestrian mode closing complete");
             break;
-        case -1:   // open gate to pedestrian
+        case -1:   // open gate to pedestrian (keep opening, stopAtPedestrianPosition() stops it there)
             pedestrianMode = true;
             motion.setTarget(pedestrianPulses());
             events.clear(Event::Pedestrian);
-            goTo(MainLoopStep::Opening, "Pedestrian mode opening");
             break;
         }
     }

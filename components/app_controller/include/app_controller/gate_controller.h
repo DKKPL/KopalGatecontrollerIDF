@@ -234,6 +234,14 @@ private:
      * @brief Which movement the current safety state interrupted (for the back-off direction).
      */
     Interrupted interruptedMovement() const;
+    /**
+     * @brief The moving state for this direction (Opening or Closing).
+     */
+    MainLoopStep getMoveStep(bool opening) const;
+    /**
+     * @brief The stop state for this direction (OpeningNormalStop or ClosingNormalStop).
+     */
+    MainLoopStep getStopStep(bool opening) const;
 
     /**
      * @brief Unlock if needed, switch the light on and start the motor in direction (was StartMotor).
