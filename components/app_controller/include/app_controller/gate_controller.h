@@ -276,10 +276,6 @@ private:
      */
     bool checkPedestrianZone() const;
     /**
-     * @brief True when the gate is at the pedestrian opening (within the margin).
-     */
-    bool isInPedestrianArea() const;
-    /**
      * @brief Switch pedestrian mode on while the button is held, off at the pedestrian opening.
      */
     void updatePedestrianMode();

@@ -179,3 +179,8 @@ Het gedrag van de poort verandert niet.
   van de encoder). Nu is het één functie: `stopAtPedestrianPosition()`. De drie
   logteksten worden één ("Pedestrian position reached"). Bouwt. Nog **niet**
   getest op het board (niet aangesloten).
+- **p3** (2026-12-07): `isInPedestrianArea()` deed hetzelfde als
+  `checkPedestrianDirection() == 0` (de poort staat op de voetgangerspositie,
+  binnen de marge van 0,1 m). De functie is weg; `updatePedestrianMode()`
+  gebruikt nu `checkPedestrianDirection()`. Bouwt. Nog **niet** getest op het
+  board (niet aangesloten).

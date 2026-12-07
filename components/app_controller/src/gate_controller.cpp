@@ -1142,16 +1142,9 @@ bool GateController::checkPedestrianZone() const
     return position >= 0 && position <= upperBound;
 }
 
-bool GateController::isInPedestrianArea() const
-{
-    const int64_t distance = motion.getPosition() - pedestrianPulses();
-    const double margin = adv.getPedesPosMarginPulses();
-    return distance >= -margin && distance <= margin;
-}
-
 void GateController::updatePedestrianMode()
 {
-    if (isInPedestrianArea()) {
+    if (checkPedestrianDirection() == 0) {   // at the pedestrian position (within the margin)
         pedestrianMode = false;
     } else if (events.getLevel(Level::PedestrianHeld)) {
         pedestrianMode = true;
