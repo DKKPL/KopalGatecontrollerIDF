@@ -190,3 +190,10 @@ Het gedrag van de poort verandert niet.
 - **b1** (2026-12-07): nieuwe functies `getMoveStep(opening)` (Opening of
   Closing) en `getStopStep(opening)` (OpeningNormalStop of ClosingNormalStop).
   Nog niet gebruikt; de volgende stappen (s1, s2, n5, m1) gebruiken ze. Bouwt.
+- **s2** (2026-12-07): de twee veiligheidslijst-toestanden
+  (SafetyOpenCloseAfterClosing en SafetyOpenCloseAfterOpening) hadden dezelfde
+  code. Nu is het één functie: `runSafetyEdgeStop(opening)`. Enkel de
+  instelling (WaitSocDc bij sluiten, WaitSocDo bij openen) en de richting
+  verschillen. De 8 toestanden blijven. De logteksten zonder knopdruk zijn
+  korter ("Safety edge: reverse", "Safety edge clear"). Bouwt. Nog **niet**
+  getest op het board (niet aangesloten).

@@ -260,9 +260,9 @@ void GateController::runState()
     case MainLoopStep::Opening:                     runOpening(); break;
     case MainLoopStep::OpeningNormalStop:           runOpeningNormalStop(); break;
     case MainLoopStep::SafetyCloseAfterClosing:     runSafetyCloseAfterClosing(); break;
-    case MainLoopStep::SafetyOpenCloseAfterClosing: runSafetyOpenCloseAfterClosing(); break;
+    case MainLoopStep::SafetyOpenCloseAfterClosing: runSafetyEdgeStop(false); break;
     case MainLoopStep::SafetyOpenAfterOpening:      runSafetyOpenAfterOpening(); break;
-    case MainLoopStep::SafetyOpenCloseAfterOpening: runSafetyOpenCloseAfterOpening(); break;
+    case MainLoopStep::SafetyOpenCloseAfterOpening: runSafetyEdgeStop(true); break;
     default: break;
     }
 }
@@ -856,13 +856,14 @@ void GateController::enterSafetyOpenCloseAfterClosing()
     waitingForSafeties = false;
 }
 
-void GateController::runSafetyOpenCloseAfterClosing()
+// Safety edge pressed: wait until all safeties are clear; then a new press decides, else the settings.
+void GateController::runSafetyEdgeStop(bool opening)
 {
     if (!allSafetiesOkAgain()) {
         return;   // still waiting: a safety input or its timer wakes the gate
     }
 
-    // Latched commands first
+    // A press during the wait decides (priority: Open, Close, OSC, Pedestrian)
     if (events.isSet(Event::Open)) {
         atPedestrianPosition = false;
         events.clear(Event::Open);
@@ -888,13 +889,12 @@ void GateController::runSafetyOpenCloseAfterClosing()
         return;
     }
 
-    // No command latched: resume as configured
-    if (!adv.getWaitSocDc()) {
-        goTo(MainLoopStep::Opening, "Safety open close after closing interrupt");
-    } else if (adv.getSafetyResume()) {
-        goTo(MainLoopStep::Closing, "Safety open close after closing resume");
+    // No press: reverse, or resume / stop as set
+    const bool wait = opening ? adv.getWaitSocDo() : adv.getWaitSocDc();
+    if (!wait) {
+        goTo(getMoveStep(!opening), "Safety edge: reverse");
     } else {
-        goTo(MainLoopStep::ClosingNormalStop, "Safety open close after closing normal stop");
+        goTo(adv.getSafetyResume() ? getMoveStep(opening) : getStopStep(opening), "Safety edge clear");
     }
 }
 
@@ -907,48 +907,6 @@ void GateController::enterSafetyOpenCloseAfterOpening()
 {
     stopMotor(true);   // also clears the ramp
     waitingForSafeties = false;
-}
-
-void GateController::runSafetyOpenCloseAfterOpening()
-{
-    if (!allSafetiesOkAgain()) {
-        return;   // still waiting: a safety input or its timer wakes the gate
-    }
-
-    // Latched commands first
-    if (events.isSet(Event::Open)) {
-        atPedestrianPosition = false;
-        events.clear(Event::Open);
-        goTo(MainLoopStep::Opening, "Open button pressed after safety");
-        return;
-    }
-    if (events.isSet(Event::Close)) {
-        atPedestrianPosition = false;
-        events.clear(Event::Close);
-        goTo(MainLoopStep::Closing, "Close button pressed after safety");
-        return;
-    }
-    if (events.isSet(Event::Osc)) {
-        atPedestrianPosition = false;
-        events.clear(Event::Osc);
-        goTo(MainLoopStep::Opening, "OSC button pressed after safety");
-        return;
-    }
-    if (events.isSet(Event::Pedestrian)) {
-        atPedestrianPosition = false;
-        events.clear(Event::Pedestrian);
-        moveToPedestrianPosition();
-        return;
-    }
-
-    // No command latched: resume as configured
-    if (!adv.getWaitSocDo()) {
-        goTo(MainLoopStep::Closing, "Safety open close after opening interrupt");
-    } else if (adv.getSafetyResume()) {
-        goTo(MainLoopStep::Opening, "Safety open close after opening resume");
-    } else {
-        goTo(MainLoopStep::OpeningNormalStop, "Safety open close after opening normal stop");
-    }
 }
 
 void GateController::exitSafetyOpenCloseAfterOpening()

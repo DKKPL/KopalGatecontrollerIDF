@@ -207,10 +207,10 @@ private:
      */
     void enterSafetyOpenCloseAfterClosing();
     /**
-     * @brief Safety edge pressed while closing: stop, wait until clear, then continue as configured
-     *        (was State_Safety_Open_Close_Aft_Closing).
+     * @brief Safety edge pressed (both SafetyOpenClose states): wait until all safeties are clear;
+     *        then a new press decides, else the settings.
      */
-    void runSafetyOpenCloseAfterClosing();
+    void runSafetyEdgeStop(bool opening);
     /**
      * @brief Leaving SafetyOpenCloseAfterClosing.
      */
@@ -221,11 +221,6 @@ private:
      * @brief Entering SafetyOpenCloseAfterOpening.
      */
     void enterSafetyOpenCloseAfterOpening();
-    /**
-     * @brief Safety edge pressed while opening: stop, wait until clear, then continue as configured
-     *        (was State_Safety_Open_Close_Aft_Opening).
-     */
-    void runSafetyOpenCloseAfterOpening();
     /**
      * @brief Leaving SafetyOpenCloseAfterOpening.
      */
