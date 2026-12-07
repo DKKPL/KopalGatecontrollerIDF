@@ -287,6 +287,11 @@ private:
      * @brief Pedestrian press: go to the pedestrian position, or close fully when already there.
      */
     void moveToPedestrianPosition();
+    /**
+     * @brief Opening or Closing in pedestrian mode and the pedestrian position is reached: stop there.
+     * @return true when it stopped (the state changed)
+     */
+    bool stopAtPedestrianPosition();
 
     /**
      * @brief Read all safety inputs and clear a torque alarm if one is on (was PollSafetyInputs).

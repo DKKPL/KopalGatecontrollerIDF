@@ -174,3 +174,8 @@ Het gedrag van de poort verandert niet.
   in de code. Nu is het één functie: `moveToPedestrianPosition()`. In de twee
   veiligheidslijst-toestanden is de logtekst korter ("after safety" valt weg).
   Bouwt. Nog **niet** getest op het board (niet aangesloten).
+- **p2** (2026-12-07): de controle "voetgangersmodus en de voetgangerspositie
+  bereikt: stoppen" stond 3 keer in de code (openen, sluiten en bij het lezen
+  van de encoder). Nu is het één functie: `stopAtPedestrianPosition()`. De drie
+  logteksten worden één ("Pedestrian position reached"). Bouwt. Nog **niet**
+  getest op het board (niet aangesloten).

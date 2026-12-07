@@ -345,14 +345,8 @@ void GateController::runClosing()
     }
 
     // Pedestrian: always stop at the pedestrian opening
-    if (pedestrianMode) {
-        const int64_t distanceToPedes = motion.getPosition() - pedestrianPulses();
-        if (distanceToPedes <= 0) {
-            pedestrianMode = false;
-            atPedestrianPosition = true;
-            goTo(MainLoopStep::ClosingNormalStop, "Pedestrian hold: reached pedestrian opening");
-            return;
-        }
+    if (stopAtPedestrianPosition()) {
+        return;
     }
 
     // 4. Start closing (Motion keeps the speed up to date)
@@ -589,15 +583,9 @@ void GateController::runOpening()
         motion.setPosition(0);
     }
 
-    // Pedestrian: always stop at the pedestrian opening
-    if (pedestrianMode) {
-        const int64_t distanceToPedes = motion.getPosition() - pedestrianPulses();
-        if (distanceToPedes >= 0) {
-            pedestrianMode = false;
-            atPedestrianPosition = true;
-            goTo(MainLoopStep::OpeningNormalStop, "Pedestrian hold: reached pedestrian opening");
-            return;
-        }
+    // Pedestrian: always stop at the pedestrian opening if pedestrian mode is enabled
+    if (stopAtPedestrianPosition()) {
+        return;
     }
 
     // 4. Start opening (Motion keeps the speed up to date)
@@ -1079,22 +1067,28 @@ void GateController::checkMaxRunTimeExceeded()
 int GateController::updatePositionAndRpm(bool updateRpm, bool updatePosition)
 {
     const int rpm = motion.readEncoder(updateRpm, updatePosition);
-
-    if (pedestrianMode) {
-        const int64_t distanceToPedes = motion.getPosition() - pedestrianPulses();
-        if (step == MainLoopStep::Closing && distanceToPedes <= 0) {
-            pedestrianMode = false;
-            atPedestrianPosition = true;
-            goTo(MainLoopStep::ClosingNormalStop, "Pedestrian mode closing reached");
-        } else if (step == MainLoopStep::Opening && distanceToPedes >= 0) {
-            pedestrianMode = false;
-            atPedestrianPosition = true;
-            goTo(MainLoopStep::OpeningNormalStop, "Pedestrian mode opening reached");
-        }
-    }
-
+    stopAtPedestrianPosition();
     checkMaxRunTimeExceeded();
     return rpm;
+}
+
+// Opening or Closing in pedestrian mode and the pedestrian position is reached: stop there.
+bool GateController::stopAtPedestrianPosition()
+{
+    if (!pedestrianMode) {
+        return false;
+    }
+    const int64_t distanceToPedes = motion.getPosition() - pedestrianPulses();
+    const bool reached = (step == MainLoopStep::Closing && distanceToPedes <= 0) ||
+                         (step == MainLoopStep::Opening && distanceToPedes >= 0);
+    if (!reached) {
+        return false;
+    }
+    pedestrianMode = false;
+    atPedestrianPosition = true;
+    goTo(step == MainLoopStep::Opening ? MainLoopStep::OpeningNormalStop : MainLoopStep::ClosingNormalStop,
+         "Pedestrian position reached");
+    return true;
 }
 
 bool GateController::isLsoActivated()
