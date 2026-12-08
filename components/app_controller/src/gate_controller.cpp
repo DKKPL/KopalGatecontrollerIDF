@@ -745,33 +745,25 @@ void GateController::startMotor(Direction direction)
         return;
     }
 
-    // 2. Passage light on
-    if (!outputs.isPassageLightOn()) {
-        outputs.passageLightOn();
-    }
-
-    // 3. Unlock if needed. Does not block: a step that waits starts startTimer and returns;
+    // 2. Light on, unlock if needed: a fresh unlock starts the beacon pre-warning.
+    //    Does not block: a step that waits starts startTimer and returns;
     //    when it runs out the state calls startMotor() again and it goes on with the next step.
-    if (startTimer.isRunning()) {
-        return;   // pre-warning or unlock movement still busy
-    }
-
-    if (startStep == StartStep::Idle && outputs.isLocked()) {
-        ESP_LOGI(TAG, "[StartMotor] Lock is engaged, unlocking...");
-
+    if (lightOnAndUnlock()) {
         const bool preWarning = lockTimer.isDue() || justClosed;
-        outputs.disengageLock();
         if (preWarning) {
             justClosed = false;
         }
-
-        // Beacon pre-warning before the gate moves
         startStep = StartStep::PreWarning;
         const int preWarningMs = preWarning ? pub.getBeaconPreWarningTime() * 1000 : 0;
         if (preWarningMs > 0) {
             startTimer.start(static_cast<uint32_t>(preWarningMs));
             return;
         }
+    }
+
+    // 3. Pre-warning or unlock movement still busy
+    if (startTimer.isRunning()) {
+        return;
     }
 
     if (startStep == StartStep::PreWarning) {
@@ -1022,6 +1014,20 @@ bool GateController::holdLockAndLight() const
     // (the run-out timer is due between firing and the next check)
     return untilStandstillTimer.isRunning() || untilStandstillTimer.isDue() || waitingForSafeties ||
            startStep != StartStep::Idle;
+}
+
+// Before a start: light on, and release the lock when it is locked (the beacon goes on with it).
+bool GateController::lightOnAndUnlock()
+{
+    if (!outputs.isPassageLightOn()) {
+        outputs.passageLightOn();
+    }
+    if (startStep != StartStep::Idle || !outputs.isLocked()) {
+        return false;
+    }
+    ESP_LOGI(TAG, "[StartMotor] Lock is engaged, unlocking...");
+    outputs.disengageLock();
+    return true;
 }
 
 // After a stop: lock once the gate stood still long enough, light off after its delay

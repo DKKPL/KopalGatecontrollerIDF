@@ -274,6 +274,11 @@ private:
      */
     bool holdLockAndLight() const;
     /**
+     * @brief Before a start: light on, and release the lock when it is locked (the beacon goes on with it).
+     * @return true when it just released the lock (the start then does the pre-warning)
+     */
+    bool lightOnAndUnlock();
+    /**
      * @brief After a stop: lock once still long enough, light off after its delay (both right away when fully closed).
      */
     void updateLockAndLight();

@@ -119,3 +119,11 @@ Het gedrag van de poort verandert niet.
   lus en in `standstillAction()`), elk met dezelfde `holdLockAndLight()`-check.
   Nu één `updateLockAndLight()`: één check, dan slot en licht. Gedrag 1:1.
   Bouwt. Nog **niet** getest op het board (niet aangesloten).
+- **Licht aan en ontgrendelen** (2026-12-08): het tegenstuk van o1. Licht
+  aan en het slot los (met de zwaailamp) staan nu samen in
+  `lightOnAndUnlock()`, opgeroepen vanuit `startMotor()`. Geeft `true` als het
+  slot net los ging; dan start `startMotor()` de voorwaarschuwing zoals
+  vroeger. Het ontgrendelen staat nu vóór de `startTimer`-check, maar die
+  timer loopt alleen tijdens de voorwaarschuwing of de ontgrendelbeweging, en
+  dan ontgrendelt de helper niet. Gedrag 1:1. Bouwt. Nog **niet** getest op het
+  board (niet aangesloten).
