@@ -177,10 +177,10 @@ private:
      */
     void enterSafetyCloseAfterClosing();
     /**
-     * @brief Photocell or torque limit tripped while closing: back off or wait, as configured
-     *        (was State_Safety_Close_Aft_Closing).
+     * @brief Photocell or torque limit tripped (SafetyCloseAfterClosing or SafetyOpenAfterOpening):
+     *        retry a torque alarm, then reverse or wait as set.
      */
-    void runSafetyCloseAfterClosing();
+    void runSafetyStop(bool opening);
     /**
      * @brief Leaving SafetyCloseAfterClosing.
      */
@@ -191,11 +191,6 @@ private:
      * @brief Entering SafetyOpenAfterOpening.
      */
     void enterSafetyOpenAfterOpening();
-    /**
-     * @brief Torque limit tripped while opening: back off or wait, as configured
-     *        (was State_Safety_Open_Aft_Opening).
-     */
-    void runSafetyOpenAfterOpening();
     /**
      * @brief Leaving SafetyOpenAfterOpening.
      */

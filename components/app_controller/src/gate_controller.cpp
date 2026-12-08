@@ -259,9 +259,9 @@ void GateController::runState()
     case MainLoopStep::ClosingNormalStop:           runClosingNormalStop(); break;
     case MainLoopStep::Opening:                     runOpening(); break;
     case MainLoopStep::OpeningNormalStop:           runOpeningNormalStop(); break;
-    case MainLoopStep::SafetyCloseAfterClosing:     runSafetyCloseAfterClosing(); break;
+    case MainLoopStep::SafetyCloseAfterClosing:     runSafetyStop(false); break;
     case MainLoopStep::SafetyOpenCloseAfterClosing: runSafetyEdgeStop(false); break;
-    case MainLoopStep::SafetyOpenAfterOpening:      runSafetyOpenAfterOpening(); break;
+    case MainLoopStep::SafetyOpenAfterOpening:      runSafetyStop(true); break;
     case MainLoopStep::SafetyOpenCloseAfterOpening: runSafetyEdgeStop(true); break;
     default: break;
     }
@@ -766,7 +766,8 @@ void GateController::enterSafetyCloseAfterClosing()
     waitingForSafeties = false;
 }
 
-void GateController::runSafetyCloseAfterClosing()
+// Photocell (closing) or torque limit tripped: retry a torque alarm, then reverse or wait as set.
+void GateController::runSafetyStop(bool opening)
 {
     // Once the wait has started, the torque alarm is handled there (as in the old wait loop)
     if (!waitingForSafeties && safety.pollTorqueLimit()) {
@@ -779,27 +780,27 @@ void GateController::runSafetyCloseAfterClosing()
 
         if (torqueRetryCounter > adv.getTorqueRetryMaxCount()) {
             ESP_LOGI(TAG, "Safety retry max reached. Stopping further retries.");
-            goTo(MainLoopStep::ClosingNormalStop, "Retry max reached in safety close after closing");
+            goTo(getStopStep(opening), "Retry max reached");
         }
         return;
     }
 
-    if (!adv.getWaitScDc()) {
-        if (atPedestrianPosition && events.getLevel(Level::PedestrianHeld)) {
-            pedestrianMode = true;   // keep pedestrian mode for the resumed opening
+    // Setting off: reverse straight away
+    const bool wait = opening ? adv.getWaitSoDo() : adv.getWaitScDc();
+    if (!wait) {
+        // Closing from the pedestrian position with pedestrian held: keep pedestrian mode for the reopen
+        if (!opening && atPedestrianPosition && events.getLevel(Level::PedestrianHeld)) {
+            pedestrianMode = true;
         }
-        goTo(MainLoopStep::Opening, "Safety close after closing interrupt");
-    } else if (adv.getSafetyResume()) {
-        if (!allSafetiesOkAgain()) {
-            return;   // still waiting: a safety input or its timer wakes the gate
-        }
-        goTo(MainLoopStep::Closing, "Safety close after closing resume");
-    } else {
-        if (!allSafetiesOkAgain()) {
-            return;   // still waiting: a safety input or its timer wakes the gate
-        }
-        goTo(MainLoopStep::ClosingNormalStop, "Safety close after closing normal stop");
+        goTo(getMoveStep(!opening), "Safety: reverse");
+        return;
     }
+
+    // Setting on: wait until all safeties are clear, then resume or stop
+    if (!allSafetiesOkAgain()) {
+        return;   // still waiting: a safety input or its timer wakes the gate
+    }
+    goTo(adv.getSafetyResume() ? getMoveStep(opening) : getStopStep(opening), "Safety clear");
 }
 
 void GateController::exitSafetyCloseAfterClosing()
@@ -811,38 +812,6 @@ void GateController::enterSafetyOpenAfterOpening()
 {
     stopMotor();   // also clears the ramp
     waitingForSafeties = false;
-}
-
-void GateController::runSafetyOpenAfterOpening()
-{
-    // Once the wait has started, the torque alarm is handled there (as in the old wait loop)
-    if (!waitingForSafeties && safety.pollTorqueLimit()) {
-        ++torqueRetryCounter;
-        ESP_LOGI(TAG, "Safety retry count: %d/%d", torqueRetryCounter, adv.getTorqueRetryMaxCount());
-
-        safetyActions.resetTorqueLimitIfTriggered(adv.getBtAftTqLmt(), interruptedMovement(), motion.getOpening());
-        events.set(Event::Tick);   // run this state again, as the old loop did, even if the alarm pin does not change
-
-        if (torqueRetryCounter > adv.getTorqueRetryMaxCount()) {
-            ESP_LOGI(TAG, "Safety retry max reached. Stopping further retries.");
-            goTo(MainLoopStep::OpeningNormalStop, "Retry max reached in safety open after opening");
-        }
-        return;
-    }
-
-    if (!adv.getWaitSoDo()) {
-        goTo(MainLoopStep::Closing, "Safety open after opening interrupt");
-    } else if (adv.getSafetyResume()) {
-        if (!allSafetiesOkAgain()) {
-            return;   // still waiting: a safety input or its timer wakes the gate
-        }
-        goTo(MainLoopStep::Opening, "Safety open after opening resume");
-    } else {
-        if (!allSafetiesOkAgain()) {
-            return;   // still waiting: a safety input or its timer wakes the gate
-        }
-        goTo(MainLoopStep::OpeningNormalStop, "Safety open after opening normal stop");
-    }
 }
 
 void GateController::exitSafetyOpenAfterOpening()

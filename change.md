@@ -201,3 +201,11 @@ Het gedrag van de poort verandert niet.
   ClosingBlocked/OpeningBlocked zijn teruggedraaid: de klant wil de namen van
   de toestanden niet veranderd. Alle toestanden en hun functies heten weer
   zoals voordien. Bouwt.
+- **s1** (2026-12-08): de twee foto-/koppelalarm-toestanden
+  (SafetyCloseAfterClosing en SafetyOpenAfterOpening) hadden bijna dezelfde
+  code. Nu is het één functie: `runSafetyStop(opening)`. Enkel de instelling
+  (WaitScDc bij sluiten, WaitSoDo bij openen) en de richting verschillen; enkel
+  bij sluiten blijft de voetgangersmodus behouden voor het heropenen (zoals
+  voordien). De 8 toestanden en hun namen blijven. Kortere logteksten ("Retry
+  max reached", "Safety: reverse", "Safety clear"). Bouwt. Nog **niet**
+  getest op het board (niet aangesloten).
