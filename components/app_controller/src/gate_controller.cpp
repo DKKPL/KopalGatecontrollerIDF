@@ -746,12 +746,15 @@ void GateController::runSafetyEdgeStop(bool opening)
     if (events.isSet(Event::Open)) {
         atPedestrianPosition = false;
         events.clear(Event::Open);
+        events.clear(Event::Osc);   // open wins: a kept OSC or Close would stop the opening at once
+        events.clear(Event::Close);
         goTo(MainLoopStep::Opening, "Open button pressed after safety");
         return;
     }
     if (events.isSet(Event::Close)) {
         atPedestrianPosition = false;
         events.clear(Event::Close);
+        events.clear(Event::Osc);   // close wins: a kept OSC would stop the closing at once
         goTo(MainLoopStep::Closing, "Close button pressed after safety");
         return;
     }

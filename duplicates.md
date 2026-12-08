@@ -88,3 +88,9 @@ Het gedrag van de poort verandert niet.
   eindeloop tijdens de doorloop, dan wekt dat de poort opnieuw en leest de
   volgende doorloop het. Bouwt. Nog **niet** getest op het board (niet
   aangesloten).
+- **Fix veiligheidslijst** (2026-12-08): werden tijdens het wachten na de
+  veiligheidslijst twee knoppen ingedrukt (bv. Open en Close, of Open en OSC),
+  dan vertrok de poort en stopte ze meteen weer, omdat de andere druk bleef
+  staan. Nu wist Open ook OSC en Close, en Close ook OSC, zoals al na een
+  gewone stop. **Gedragsverandering** (enkel in dit geval). Bouwt. Nog
+  **niet** getest op het board (niet aangesloten).
