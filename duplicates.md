@@ -94,3 +94,23 @@ Het gedrag van de poort verandert niet.
   staan. Nu wist Open ook OSC en Close, en Close ook OSC, zoals al na een
   gewone stop. **Gedragsverandering** (enkel in dit geval). Bouwt. Nog
   **niet** getest op het board (niet aangesloten).
+- **m1** (2026-12-08): `runClosing()` en `runOpening()` deden dezelfde
+  stappen (veiligheid, stop/eindeloop, de andere eindeloop verlaten,
+  voetgangerspositie, motor starten, Pedestrian-druk, tick). Nu is het één
+  functie: `runMoving(opening)`. De echte verschillen zijn zichtbare `if`'s:
+  enkel stops tijdens sluiten tellen mee, enkel bij sluiten onthoudt de
+  fotocel in de voetgangerszone de voetgangerspositie, en bij een
+  Pedestrian-druk met de voetgangerspositie achter de poort rijdt sluiten
+  terug naar die positie, openen stopt enkel (zoals voordien). Kortere
+  logteksten ("Safety triggered", "Stop/limit triggered", "Pedestrian: ...").
+  Geen gedragsverandering. Bouwt. Nog **niet** getest op het board (niet
+  aangesloten).
+- **Fix voetgangersmodus** (2026-12-08): stopte de poort tijdens het sluiten
+  naar de voetgangerspositie (bv. OSC tijdens de voorwaarschuwing, nog op
+  LSO), dan bleef de voetgangersmodus aan. Auto-close reed daarna eerst naar
+  de voetgangerspositie en pas na een tweede wachttijd helemaal dicht, terwijl
+  een Close-druk meteen helemaal dicht ging. Nu wist elke stop tijdens het
+  bewegen de voetgangersmodus (bij openen deed het dat al). Auto-close sluit
+  dan in één keer, en de status toont geen voetgangersmodus meer bij een
+  stilstaande poort. **Gedragsverandering** (enkel in dit geval). Bouwt. Nog
+  **niet** getest op het board (niet aangesloten).

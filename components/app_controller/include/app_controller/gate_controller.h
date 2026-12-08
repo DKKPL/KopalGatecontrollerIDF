@@ -113,11 +113,11 @@ private:
      */
     void exitState(MainLoopStep state);
 
-    // Closing
+    // Closing / Opening
     /**
-     * @brief Closing: watch safeties and stop/limit, keep the motor running (was State_Closing).
+     * @brief Opening or Closing: check safeties, stop presses and limits, then drive.
      */
-    void runClosing();
+    void runMoving(bool opening);
 
     // ClosingNormalStop
     /**
@@ -125,12 +125,6 @@ private:
      *        (was State_Closing_normal_stop).
      */
     void runClosingNormalStop();
-
-    // Opening
-    /**
-     * @brief Opening: watch safeties and stop/limit, keep the motor running (was State_Opening).
-     */
-    void runOpening();
 
     // OpeningNormalStop
     /**

@@ -264,9 +264,9 @@ void GateController::enterState(MainLoopStep state)
 void GateController::runState()
 {
     switch (step) {
-    case MainLoopStep::Closing:                     runClosing(); break;
+    case MainLoopStep::Closing:                     runMoving(false); break;
     case MainLoopStep::ClosingNormalStop:           runClosingNormalStop(); break;
-    case MainLoopStep::Opening:                     runOpening(); break;
+    case MainLoopStep::Opening:                     runMoving(true); break;
     case MainLoopStep::OpeningNormalStop:           runOpeningNormalStop(); break;
     case MainLoopStep::SafetyCloseAfterClosing:     runSafetyStop(false); break;
     case MainLoopStep::SafetyOpenCloseAfterClosing: runSafetyEdgeStop(false); break;
@@ -319,77 +319,98 @@ MainLoopStep GateController::getStopStep(bool opening) const
     return opening ? MainLoopStep::OpeningNormalStop : MainLoopStep::ClosingNormalStop;
 }
 
-void GateController::runClosing()
+// Opening or Closing: check safeties, stop presses and limits, then drive.
+void GateController::runMoving(bool opening)
 {
-    // Already closing: a Close press means nothing (it would close the gate again after the next stop)
-    events.clear(Event::Close);
+    // Same direction again: means nothing (it would move again after the next stop)
+    events.clear(opening ? Event::Open : Event::Close);
 
-    // 1. Safety transition: exit immediately if triggered
-    if (!safety.closeOk()) {
-        ESP_LOGI(TAG, "Safety triggered: SF_C()");
-
-        if (atPedestrianPosition && checkPedestrianZone()) {
+    // 1. Safety: stop and wait
+    const bool directionSafetyOk = opening ? safety.openOk() : safety.closeOk();
+    // 1a Safety trigger
+    if (!directionSafetyOk) {
+        ESP_LOGI(TAG, "Safety triggered: %s", opening ? "SF_O()" : "SF_C()");
+        // Photocell in the pedestrian zone while closing from there: back to that position after the wait
+        if (!opening && atPedestrianPosition && checkPedestrianZone()) {
             events.set(Event::Pedestrian);
             atPedestrianPosition = false;
         }
-        goTo(MainLoopStep::SafetyCloseAfterClosing, "Safety triggered during closing");
+        goTo(opening ? MainLoopStep::SafetyOpenAfterOpening : MainLoopStep::SafetyCloseAfterClosing,
+             "Safety triggered");
         return;
-    } else if (!safety.edgeOk()) {
+    }
+    // 1b Safety edge trigger
+    if (!safety.edgeOk()) {
         ESP_LOGI(TAG, "Safety triggered: SF_O_C()");
-        goTo(MainLoopStep::SafetyOpenCloseAfterClosing, "Safety triggered during closing");
+        goTo(opening ? MainLoopStep::SafetyOpenCloseAfterOpening : MainLoopStep::SafetyOpenCloseAfterClosing,
+             "Safety edge triggered");
         return;
     }
 
-    // 2. Stop/limit transition: exit immediately if triggered
-    if (events.isSet(Event::Osc) || events.isSet(Event::Open) || lscActivated) {
+    // 2. OSC, a press for the other direction, or the limit: stop.
+    //    The other direction stays set: the stop state reverses after standstill.
+    const Event reverse = opening ? Event::Close : Event::Open;
+    const bool atLimit = opening ? lsoActivated : lscActivated;
+    if (events.isSet(Event::Osc) || events.isSet(reverse) || atLimit) {
         ESP_LOGI(TAG, "Stop/limit triggered");
-        // Open is kept: ClosingNormalStop opens after the motor stands still (stop, then reverse)
         events.clear(Event::Osc);
-        if (lscActivated) {
-            motion.setPosition(0);
+        pedestrianMode = false;
+        if (!opening) {
+            if (lscActivated) {
+                motion.setPosition(0);
+            }
+            adv.increaseStopCount();   // only stops while closing are counted
+            stopCountSaved = false;
         }
-        goTo(MainLoopStep::ClosingNormalStop, "Stop/limit triggered during closing");
-        adv.increaseStopCount();
-        stopCountSaved = false;
+        goTo(getStopStep(opening), "Stop/limit triggered");
         return;
     }
 
-    // 3. Normal closing operation
-    if (completeOpen && !events.getLevel(Level::Lso)) {
+    // 3. Just left the other limit: the position starts from that limit (CompleteClose is set so that points to the limit just left).
+    if (opening && completeClose && !events.getLevel(Level::Lsc)) {
+        completeClose = false;
+        lscActivated = false;
+        teach.setPosA(0);
+        motion.setPosition(0);
+    } else if (!opening && completeOpen && !events.getLevel(Level::Lso)) {
         completeOpen = false;
         lsoActivated = false;
         teach.setPosA(teach.getPosO());
         motion.setPosition(teach.getPosO());
     }
 
-    // Pedestrian: always stop at the pedestrian opening
+    // 4. Pedestrian position reached: stop there
     if (stopAtPedestrianPosition()) {
         return;
     }
 
-    // 4. Start closing (Motion keeps the speed up to date)
-    startMotor(Direction::Close);
+    // 5. Drive (does nothing when already running; Motion keeps the speed up to date)
+    startMotor(opening ? Direction::Open : Direction::Close);
 
-    // 5. Pedestrian mode handling
+    // 6. Pedestrian press while moving
     if (events.isSet(Event::Pedestrian)) {
-        switch (checkPedestrianDirection()) {
-        case 1:    // close gate to pedestrian (keep closing, stopAtPedestrianPosition() stops it there)
+        const int ahead = opening ? -1 : 1;   // the pedestrian position lies ahead in this direction
+        const int pedDir = checkPedestrianDirection();
+        if (pedDir == ahead) {
+            // Keep driving, stop at the pedestrian position
             pedestrianMode = true;
             motion.setTarget(pedestrianPulses());
             events.clear(Event::Pedestrian);
-            break;
-        case 0:    // close gate completely
+        } else if (pedDir == 0) {
             events.clear(Event::Pedestrian);
-            goTo(MainLoopStep::ClosingNormalStop, "Pedestrian mode closing complete");
-            break;
-        case -1:   // open gate to pedestrian (both flags stay set, runClosingNormalStop() uses them)
+            goTo(getStopStep(opening), "Pedestrian: already at the position");
+        } else {
+            // Pedestrian position behind: stop. Closing keeps the press (the stop state drives back to it),
+            // opening drops it (the gate only stops).
             pedestrianMode = true;
-            goTo(MainLoopStep::ClosingNormalStop, "Pedestrian mode opening");
-            break;
+            if (opening) {
+                events.clear(Event::Pedestrian);
+            }
+            goTo(getStopStep(opening), "Pedestrian: position behind");
         }
     }
 
-    // 6. While moving: speed zones, ramp, trace (was in the main loop)
+    // 7. While moving: speed zones, ramp, trace
     motion.tick();
 }
 
@@ -593,72 +614,6 @@ void GateController::runClosingNormalStop()
     }
 
     handleStopPresses(false);
-}
-
-void GateController::runOpening()
-{
-    // Already opening: an Open press means nothing (it would reopen the gate after the next stop)
-    events.clear(Event::Open);
-
-    // 1. Safety transition: exit immediately if triggered
-    if (!safety.openOk()) {
-        ESP_LOGI(TAG, "Safety triggered: SF_O()");
-        goTo(MainLoopStep::SafetyOpenAfterOpening, "Safety triggered during opening");
-        return;
-    } else if (!safety.edgeOk()) {
-        ESP_LOGI(TAG, "Safety triggered: SF_O_C()");
-        goTo(MainLoopStep::SafetyOpenCloseAfterOpening, "Safety triggered during opening");
-        return;
-    }
-
-    // 2. Stop/limit transition: exit immediately if triggered
-    if (events.isSet(Event::Osc) || events.isSet(Event::Close) || lsoActivated) {
-        ESP_LOGI(TAG, "Stop/limit triggered");
-        // Close is kept: OpeningNormalStop closes after the motor stands still (stop, then reverse)
-        events.clear(Event::Osc);
-        pedestrianMode = false;
-        goTo(MainLoopStep::OpeningNormalStop, "Stop/limit triggered during opening");
-        return;
-    }
-
-    // 3. Normal opening operation
-    if (completeClose && !events.getLevel(Level::Lsc)) {
-        completeClose = false;
-        lscActivated = false;
-        teach.setPosA(0);
-        motion.setPosition(0);
-    }
-
-    // Pedestrian: always stop at the pedestrian opening if pedestrian mode is enabled
-    if (stopAtPedestrianPosition()) {
-        return;
-    }
-
-    // 4. Start opening (Motion keeps the speed up to date)
-    startMotor(Direction::Open);
-
-    // 5. Pedestrian mode handling
-    if (events.isSet(Event::Pedestrian)) {
-        switch (checkPedestrianDirection()) {
-        case 1:    // close gate to pedestrian
-            pedestrianMode = true;
-            events.clear(Event::Pedestrian);
-            goTo(MainLoopStep::OpeningNormalStop, "Pedestrian mode closing");
-            break;
-        case 0:    // close gate completely
-            events.clear(Event::Pedestrian);
-            goTo(MainLoopStep::OpeningNormalStop, "Pedestrian mode closing complete");
-            break;
-        case -1:   // open gate to pedestrian (keep opening, stopAtPedestrianPosition() stops it there)
-            pedestrianMode = true;
-            motion.setTarget(pedestrianPulses());
-            events.clear(Event::Pedestrian);
-            break;
-        }
-    }
-
-    // 6. While moving: speed zones, ramp, trace (was in the main loop)
-    motion.tick();
 }
 
 void GateController::runOpeningNormalStop()
