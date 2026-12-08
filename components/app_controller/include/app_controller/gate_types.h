@@ -13,9 +13,9 @@ enum class MainLoopStep : uint8_t {
     Opening,                      ///< motor running towards open
     OpeningNormalStop,            ///< stopped after opening (fully open or stopped halfway)
     SafetyCloseAfterClosing,      ///< photocell or torque limit tripped while closing
-    ClosingEdgeHit,               ///< safety edge pressed while closing
+    SafetyOpenCloseAfterClosing,  ///< safety edge pressed while closing
     SafetyOpenAfterOpening,       ///< torque limit tripped while opening
-    OpeningEdgeHit,               ///< safety edge pressed while opening
+    SafetyOpenCloseAfterOpening,  ///< safety edge pressed while opening
 };
 
 /**
@@ -31,9 +31,9 @@ inline const char* toString(MainLoopStep step)
     case MainLoopStep::Opening:                     return "Opening";
     case MainLoopStep::OpeningNormalStop:           return "OpeningNormalStop";
     case MainLoopStep::SafetyCloseAfterClosing:     return "SafetyCloseAfterClosing";
-    case MainLoopStep::ClosingEdgeHit:              return "ClosingEdgeHit";
+    case MainLoopStep::SafetyOpenCloseAfterClosing: return "SafetyOpenCloseAfterClosing";
     case MainLoopStep::SafetyOpenAfterOpening:      return "SafetyOpenAfterOpening";
-    case MainLoopStep::OpeningEdgeHit:              return "OpeningEdgeHit";
+    case MainLoopStep::SafetyOpenCloseAfterOpening: return "SafetyOpenCloseAfterOpening";
     }
     return "?";
 }

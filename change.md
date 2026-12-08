@@ -192,15 +192,12 @@ Het gedrag van de poort verandert niet.
   Nog niet gebruikt; de volgende stappen (s1, s2, n5, m1) gebruiken ze. Bouwt.
 - **s2** (2026-12-07): de twee veiligheidslijst-toestanden
   (SafetyOpenCloseAfterClosing en SafetyOpenCloseAfterOpening) hadden dezelfde
-  code. Nu is het één functie: `runEdgeHit(opening)` (naam uit s2b). Enkel de
+  code. Nu is het één functie: `runSafetyEdgeStop(opening)`. Enkel de
   instelling (WaitSocDc bij sluiten, WaitSocDo bij openen) en de richting
   verschillen. De 8 toestanden blijven. De logteksten zonder knopdruk zijn
   korter ("Safety edge: reverse", "Safety edge clear"). Bouwt. Nog **niet**
   getest op het board (niet aangesloten).
-- **s2b** (2026-12-07): namen korter en duidelijker. De toestanden
-  SafetyOpenCloseAfterClosing en SafetyOpenCloseAfterOpening heten nu
-  `ClosingEdgeHit` en `OpeningEdgeHit`; hun functies heten nu
-  `enter/exitClosingEdgeHit()`, `enter/exitOpeningEdgeHit()` en `runEdgeHit()`.
-  Let op: de state-regels in de log tonen de nieuwe namen (de testscripts
-  zoeken niet op deze namen). Het nummer van de toestand verandert niet. Bouwt.
-  Nog **niet** getest op het board (niet aangesloten).
+- **Namen** (2026-12-08): de nieuwe namen ClosingEdgeHit/OpeningEdgeHit en
+  ClosingBlocked/OpeningBlocked zijn teruggedraaid: de klant wil de namen van
+  de toestanden niet veranderd. Alle toestanden en hun functies heten weer
+  zoals voordien. Bouwt.

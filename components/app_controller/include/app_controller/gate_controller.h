@@ -201,30 +201,30 @@ private:
      */
     void exitSafetyOpenAfterOpening();
 
-    // ClosingEdgeHit
+    // SafetyOpenCloseAfterClosing
     /**
-     * @brief Entering ClosingEdgeHit.
+     * @brief Entering SafetyOpenCloseAfterClosing.
      */
-    void enterClosingEdgeHit();
+    void enterSafetyOpenCloseAfterClosing();
     /**
-     * @brief Safety edge pressed (ClosingEdgeHit or OpeningEdgeHit): wait until all safeties are clear;
+     * @brief Safety edge pressed (both SafetyOpenClose states): wait until all safeties are clear;
      *        then a new press decides, else the settings.
      */
-    void runEdgeHit(bool opening);
+    void runSafetyEdgeStop(bool opening);
     /**
-     * @brief Leaving ClosingEdgeHit.
+     * @brief Leaving SafetyOpenCloseAfterClosing.
      */
-    void exitClosingEdgeHit();
+    void exitSafetyOpenCloseAfterClosing();
 
-    // OpeningEdgeHit
+    // SafetyOpenCloseAfterOpening
     /**
-     * @brief Entering OpeningEdgeHit.
+     * @brief Entering SafetyOpenCloseAfterOpening.
      */
-    void enterOpeningEdgeHit();
+    void enterSafetyOpenCloseAfterOpening();
     /**
-     * @brief Leaving OpeningEdgeHit.
+     * @brief Leaving SafetyOpenCloseAfterOpening.
      */
-    void exitOpeningEdgeHit();
+    void exitSafetyOpenCloseAfterOpening();
     /**
      * @brief Which movement the current safety state interrupted (for the back-off direction).
      */

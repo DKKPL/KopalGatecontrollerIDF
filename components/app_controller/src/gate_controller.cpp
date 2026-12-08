@@ -245,9 +245,9 @@ void GateController::enterState(MainLoopStep state)
     case MainLoopStep::Opening:                     enterOpening(); break;
     case MainLoopStep::OpeningNormalStop:           enterOpeningNormalStop(); break;
     case MainLoopStep::SafetyCloseAfterClosing:     enterSafetyCloseAfterClosing(); break;
-    case MainLoopStep::ClosingEdgeHit:              enterClosingEdgeHit(); break;
+    case MainLoopStep::SafetyOpenCloseAfterClosing: enterSafetyOpenCloseAfterClosing(); break;
     case MainLoopStep::SafetyOpenAfterOpening:      enterSafetyOpenAfterOpening(); break;
-    case MainLoopStep::OpeningEdgeHit:              enterOpeningEdgeHit(); break;
+    case MainLoopStep::SafetyOpenCloseAfterOpening: enterSafetyOpenCloseAfterOpening(); break;
     default: break;
     }
 }
@@ -260,9 +260,9 @@ void GateController::runState()
     case MainLoopStep::Opening:                     runOpening(); break;
     case MainLoopStep::OpeningNormalStop:           runOpeningNormalStop(); break;
     case MainLoopStep::SafetyCloseAfterClosing:     runSafetyCloseAfterClosing(); break;
-    case MainLoopStep::ClosingEdgeHit:              runEdgeHit(false); break;
+    case MainLoopStep::SafetyOpenCloseAfterClosing: runSafetyEdgeStop(false); break;
     case MainLoopStep::SafetyOpenAfterOpening:      runSafetyOpenAfterOpening(); break;
-    case MainLoopStep::OpeningEdgeHit:              runEdgeHit(true); break;
+    case MainLoopStep::SafetyOpenCloseAfterOpening: runSafetyEdgeStop(true); break;
     default: break;
     }
 }
@@ -275,9 +275,9 @@ void GateController::exitState(MainLoopStep state)
     case MainLoopStep::Opening:                     exitOpening(); break;
     case MainLoopStep::OpeningNormalStop:           exitOpeningNormalStop(); break;
     case MainLoopStep::SafetyCloseAfterClosing:     exitSafetyCloseAfterClosing(); break;
-    case MainLoopStep::ClosingEdgeHit:              exitClosingEdgeHit(); break;
+    case MainLoopStep::SafetyOpenCloseAfterClosing: exitSafetyOpenCloseAfterClosing(); break;
     case MainLoopStep::SafetyOpenAfterOpening:      exitSafetyOpenAfterOpening(); break;
-    case MainLoopStep::OpeningEdgeHit:              exitOpeningEdgeHit(); break;
+    case MainLoopStep::SafetyOpenCloseAfterOpening: exitSafetyOpenCloseAfterOpening(); break;
     default: break;
     }
 }
@@ -287,10 +287,10 @@ Interrupted GateController::interruptedMovement() const
 {
     switch (step) {
     case MainLoopStep::SafetyOpenAfterOpening:
-    case MainLoopStep::OpeningEdgeHit:
+    case MainLoopStep::SafetyOpenCloseAfterOpening:
         return Interrupted::Opening;
     case MainLoopStep::SafetyCloseAfterClosing:
-    case MainLoopStep::ClosingEdgeHit:
+    case MainLoopStep::SafetyOpenCloseAfterClosing:
         return Interrupted::Closing;
     default:
         return Interrupted::Unknown;
@@ -328,7 +328,7 @@ void GateController::runClosing()
         return;
     } else if (!safety.edgeOk()) {
         ESP_LOGI(TAG, "Safety triggered: SF_O_C()");
-        goTo(MainLoopStep::ClosingEdgeHit, "Safety triggered during closing");
+        goTo(MainLoopStep::SafetyOpenCloseAfterClosing, "Safety triggered during closing");
         return;
     }
 
@@ -570,7 +570,7 @@ void GateController::runOpening()
         return;
     } else if (!safety.edgeOk()) {
         ESP_LOGI(TAG, "Safety triggered: SF_O_C()");
-        goTo(MainLoopStep::OpeningEdgeHit, "Safety triggered during opening");
+        goTo(MainLoopStep::SafetyOpenCloseAfterOpening, "Safety triggered during opening");
         return;
     }
 
@@ -850,14 +850,14 @@ void GateController::exitSafetyOpenAfterOpening()
     waitingForSafeties = false;   // the loop handles the safety edge again
 }
 
-void GateController::enterClosingEdgeHit()
+void GateController::enterSafetyOpenCloseAfterClosing()
 {
     stopMotor(true);   // also clears the ramp
     waitingForSafeties = false;
 }
 
 // Safety edge pressed: wait until all safeties are clear; then a new press decides, else the settings.
-void GateController::runEdgeHit(bool opening)
+void GateController::runSafetyEdgeStop(bool opening)
 {
     if (!allSafetiesOkAgain()) {
         return;   // still waiting: a safety input or its timer wakes the gate
@@ -898,18 +898,18 @@ void GateController::runEdgeHit(bool opening)
     }
 }
 
-void GateController::exitClosingEdgeHit()
+void GateController::exitSafetyOpenCloseAfterClosing()
 {
     waitingForSafeties = false;   // the loop handles the safety edge again
 }
 
-void GateController::enterOpeningEdgeHit()
+void GateController::enterSafetyOpenCloseAfterOpening()
 {
     stopMotor(true);   // also clears the ramp
     waitingForSafeties = false;
 }
 
-void GateController::exitOpeningEdgeHit()
+void GateController::exitSafetyOpenCloseAfterOpening()
 {
     waitingForSafeties = false;   // the loop handles the safety edge again
 }

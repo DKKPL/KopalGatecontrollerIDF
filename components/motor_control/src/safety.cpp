@@ -117,9 +117,9 @@ void SafetyActions::wait(int ms)
 Direction SafetyActions::determineBacktrackDirection(Interrupted interrupted, bool movingOpen) const
 {
     switch (interrupted) {
-    case Interrupted::Opening:    // SafetyOpenAfterOpening / OpeningEdgeHit
+    case Interrupted::Opening:    // SafetyOpenAfterOpening / SafetyOpenCloseAfterOpening
         return Direction::Close;
-    case Interrupted::Closing:    // SafetyCloseAfterClosing / ClosingEdgeHit
+    case Interrupted::Closing:    // SafetyCloseAfterClosing / SafetyOpenCloseAfterClosing
         return Direction::Open;
     case Interrupted::Unknown:
         break;

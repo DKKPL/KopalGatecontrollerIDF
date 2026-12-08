@@ -18,8 +18,8 @@ enum class Direction : uint8_t;
  */
 enum class Interrupted : uint8_t {
     Unknown,   ///< not in a safety state: use the feedback pin or the last direction
-    Opening,   ///< SafetyOpenAfterOpening / OpeningEdgeHit
-    Closing,   ///< SafetyCloseAfterClosing / ClosingEdgeHit
+    Opening,   ///< SafetyOpenAfterOpening / SafetyOpenCloseAfterOpening
+    Closing,   ///< SafetyCloseAfterClosing / SafetyOpenCloseAfterClosing
 };
 
 /**
