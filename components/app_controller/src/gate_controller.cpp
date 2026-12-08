@@ -187,8 +187,7 @@ void GateController::normalOperation()
         }
         safety.pollTorqueLimit();
 
-        engageLockAfterMotorStop();
-        passageLightOffAfterMotorStop();
+        updateLockAndLight();
 
         // While auto-close is on and SF_C is triggered, the lock and light wait; they count again from when it clears.
         // Not during a safety wait: there the lock and light wait until the safeties are clear (as before).
@@ -460,8 +459,7 @@ bool GateController::untilStandstillAction()
 void GateController::standstillAction()
 {
     // Lock and light now (the call at the top of the pass came while the motor still ran out)
-    engageLockAfterMotorStop();
-    passageLightOffAfterMotorStop();
+    updateLockAndLight();
 
     // Save the stop counter if it changed
     if (!stopCountSaved) {
@@ -1026,7 +1024,9 @@ bool GateController::holdLockAndLight() const
            startStep != StartStep::Idle;
 }
 
-void GateController::engageLockAfterMotorStop()
+// After a stop: lock once the gate stood still long enough, light off after its delay
+// (both right away when fully closed).
+void GateController::updateLockAndLight()
 {
     if (holdLockAndLight()) {
         return;
@@ -1034,13 +1034,6 @@ void GateController::engageLockAfterMotorStop()
     if ((lockTimer.isDue() && !motion.getMoving()) ||
         (step == MainLoopStep::ClosingNormalStop && completeClose)) {
         outputs.engageLock();
-    }
-}
-
-void GateController::passageLightOffAfterMotorStop()
-{
-    if (holdLockAndLight()) {
-        return;
     }
     if (outputs.isPassageLightOn() && !motion.getMoving() &&
         (lightTimer.isDue() || completeClose)) {

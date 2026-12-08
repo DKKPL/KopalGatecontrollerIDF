@@ -274,13 +274,9 @@ private:
      */
     bool holdLockAndLight() const;
     /**
-     * @brief Lock the gate once it has been still long enough, or right away when fully closed.
+     * @brief After a stop: lock once still long enough, light off after its delay (both right away when fully closed).
      */
-    void engageLockAfterMotorStop();
-    /**
-     * @brief Switch the passage light off once its delay has passed, or right away when fully closed.
-     */
-    void passageLightOffAfterMotorStop();
+    void updateLockAndLight();
 
     /**
      * @brief Copy the current state into the snapshot that getStatus() returns.

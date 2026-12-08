@@ -114,3 +114,8 @@ Het gedrag van de poort verandert niet.
   dan in één keer, en de status toont geen voetgangersmodus meer bij een
   stilstaande poort. **Gedragsverandering** (enkel in dit geval). Bouwt. Nog
   **niet** getest op het board (niet aangesloten).
+- **o1** (2026-12-08): `engageLockAfterMotorStop()` en
+  `passageLightOffAfterMotorStop()` werden altijd samen opgeroepen (bovenaan de
+  lus en in `standstillAction()`), elk met dezelfde `holdLockAndLight()`-check.
+  Nu één `updateLockAndLight()`: één check, dan slot en licht. Gedrag 1:1.
+  Bouwt. Nog **niet** getest op het board (niet aangesloten).
