@@ -418,6 +418,23 @@ bool GateController::pushToLimit(bool opening)
     return !atLimit;
 }
 
+// True while the motor still runs out after the stop. Measured only when the 10 ms timer fired,
+// not on other wakes (a shorter window can count 0 pulses while the motor still runs out).
+bool GateController::untilStandstillAction()
+{
+    if (untilStandstillTimer.isRunning()) {
+        return true;
+    }
+    if (untilStandstillTimer.isDue()) {
+        if (motion.readEncoder(true, false) > 0) {
+            untilStandstillTimer.start(kPollIntervalMs);
+            return true;
+        }
+        untilStandstillTimer.stop();
+    }
+    return false;
+}
+
 void GateController::runClosingNormalStop()
 {
     // Pedestrian held at power-up (e.g. a time switch): the gate only moves on a new press,
@@ -442,17 +459,9 @@ void GateController::runClosingNormalStop()
         return;
     }
 
-    // Wait for the motor to stop: measure only when the 10 ms timer fired, not on other wakes
-    // (a shorter window can count 0 pulses while the motor still runs out)
-    if (untilStandstillTimer.isRunning()) {
+    // Wait for the motor to stop
+    if (untilStandstillAction()) {
         return;
-    }
-    if (untilStandstillTimer.isDue()) {
-        if (motion.readEncoder(true, false) > 0) {
-            untilStandstillTimer.start(kPollIntervalMs);
-            return;
-        }
-        untilStandstillTimer.stop();
     }
 
     // Standstill: lock and light now (the call at the top of the pass came while the motor still ran out)
@@ -630,17 +639,9 @@ void GateController::runOpeningNormalStop()
         return;
     }
 
-    // Wait for the motor to stop: measure only when the 10 ms timer fired, not on other wakes
-    // (a shorter window can count 0 pulses while the motor still runs out)
-    if (untilStandstillTimer.isRunning()) {
+    // Wait for the motor to stop
+    if (untilStandstillAction()) {
         return;
-    }
-    if (untilStandstillTimer.isDue()) {
-        if (motion.readEncoder(true, false) > 0) {
-            untilStandstillTimer.start(kPollIntervalMs);
-            return;
-        }
-        untilStandstillTimer.stop();
     }
 
     // Standstill: lock and light now (the call at the top of the pass came while the motor still ran out)

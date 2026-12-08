@@ -170,6 +170,10 @@ private:
      * @return true while pushing
      */
     bool pushToLimit(bool opening);
+    /**
+     * @brief True while the motor still runs out after a stop (checked every 10 ms).
+     */
+    bool untilStandstillAction();
 
     /**
      * @brief Unlock if needed, switch the light on and start the motor in direction (was StartMotor).

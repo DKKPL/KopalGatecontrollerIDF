@@ -31,10 +31,6 @@ Het gedrag van de poort verandert niet.
   verschillen. De 8 toestanden blijven. De logteksten zonder knopdruk zijn
   korter ("Safety edge: reverse", "Safety edge clear"). Bouwt. Nog **niet**
   getest op het board (niet aangesloten).
-- **Namen** (2026-12-08): de nieuwe namen ClosingEdgeHit/OpeningEdgeHit en
-  ClosingBlocked/OpeningBlocked zijn teruggedraaid: de klant wil de namen van
-  de toestanden niet veranderd. Alle toestanden en hun functies heten weer
-  zoals voordien. Bouwt.
 - **s1** (2026-12-08): de twee foto-/koppelalarm-toestanden
   (SafetyCloseAfterClosing en SafetyOpenAfterOpening) hadden bijna dezelfde
   code. Nu is het één functie: `runSafetyStop(opening)`. Enkel de instelling
@@ -62,3 +58,7 @@ Het gedrag van de poort verandert niet.
   functie: `pushToLimit(opening)`. Dezelfde oproepen in dezelfde volgorde; geen
   gedragsverandering. Bouwt. Nog **niet** getest op het board (niet
   aangesloten).
+- **n2** (2026-12-08): het wachten tot de motor stilstaat na een stop (elke
+  10 ms de encoder lezen) stond in beide stoptoestanden. Nu is het één functie:
+  `untilStandstillAction()`. Geen gedragsverandering. Bouwt. Nog **niet**
+  getest op het board (niet aangesloten).
