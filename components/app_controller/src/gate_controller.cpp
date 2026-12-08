@@ -393,6 +393,31 @@ void GateController::runClosing()
     motion.tick();
 }
 
+// Fully open/closed: at the limit the motor goes off; short of it, push on with extra force.
+// True while pushing (the state waits for the next pass).
+bool GateController::pushToLimit(bool opening)
+{
+    const bool complete = opening ? completeOpen : completeClose;
+    if (!complete) {
+        return false;
+    }
+    const bool atLimit = opening ? lsoActivated : lscActivated;
+    if (atLimit) {
+        // Limit reached: stop and clear the torque alarm, then handle buttons
+        motor.setRun(false);
+        motor.setSpeed(0.0f);
+    } else {
+        // Marked complete but the limit is not reached: push with extra force
+        motor.setSpeed(static_cast<float>(adv.getSpdExtForce()));
+        motor.setTorque(adv.getTqOps());
+        motor.setDirection(opening ? Direction::Open : Direction::Close);
+        motor.setRun(true);
+        ESP_LOGD(TAG, "[EXTRA FORCE] SPD_EXT_FORCE: %.2f", adv.getSpdExtForce());
+    }
+    safetyActions.resetTorqueLimitIfTriggered(false, interruptedMovement(), motion.getOpening());
+    return !atLimit;
+}
+
 void GateController::runClosingNormalStop()
 {
     // Pedestrian held at power-up (e.g. a time switch): the gate only moves on a new press,
@@ -413,19 +438,7 @@ void GateController::runClosingNormalStop()
         }
     }
 
-    if (lscActivated && completeClose) {
-        // LSC reached: stop and clear the torque alarm, then handle buttons below
-        motor.setRun(false);
-        motor.setSpeed(0.0f);
-        safetyActions.resetTorqueLimitIfTriggered(false, interruptedMovement(), motion.getOpening());
-    } else if (!lscActivated && completeClose) {
-        // Marked complete but LSC not reached: push with extra force
-        motor.setSpeed(static_cast<float>(adv.getSpdExtForce()));
-        motor.setTorque(adv.getTqOps());
-        motor.setDirection(Direction::Close);
-        motor.setRun(true);
-        ESP_LOGD(TAG, "[EXTRA FORCE] SPD_EXT_FORCE: %.2f", adv.getSpdExtForce());
-        safetyActions.resetTorqueLimitIfTriggered(false, interruptedMovement(), motion.getOpening());
+    if (pushToLimit(false)) {
         return;
     }
 
@@ -613,19 +626,7 @@ void GateController::runOpeningNormalStop()
 {
     completeOpen = lsoActivatedLatched && !motion.getMoving();
 
-    if (lsoActivated && completeOpen) {
-        // LSO reached: stop and clear the torque alarm, then handle buttons below
-        motor.setRun(false);
-        motor.setSpeed(0.0f);
-        safetyActions.resetTorqueLimitIfTriggered(false, interruptedMovement(), motion.getOpening());
-    } else if (!lsoActivated && completeOpen) {
-        // Marked complete but LSO not reached: push with extra force
-        motor.setSpeed(static_cast<float>(adv.getSpdExtForce()));
-        motor.setTorque(adv.getTqOps());
-        motor.setDirection(Direction::Open);
-        motor.setRun(true);
-        ESP_LOGD(TAG, "[EXTRA FORCE] SPD_EXT_FORCE: %.2f", adv.getSpdExtForce());
-        safetyActions.resetTorqueLimitIfTriggered(false, interruptedMovement(), motion.getOpening());
+    if (pushToLimit(true)) {
         return;
     }
 

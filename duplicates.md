@@ -56,3 +56,9 @@ Het gedrag van de poort verandert niet.
   wachtvlag. Dezelfde regels lopen bij dezelfde toestandswissel; geen
   gedragsverandering. Bouwt. Nog **niet** getest op het board (niet
   aangesloten).
+- **n1** (2026-12-08): beide stoptoestanden hadden hetzelfde blok "helemaal
+  open/dicht": op de eindeloop gaat de motor uit, ervoor duwt hij door met
+  extra kracht; in beide gevallen wordt het koppelalarm gereset. Nu is het één
+  functie: `pushToLimit(opening)`. Dezelfde oproepen in dezelfde volgorde; geen
+  gedragsverandering. Bouwt. Nog **niet** getest op het board (niet
+  aangesloten).

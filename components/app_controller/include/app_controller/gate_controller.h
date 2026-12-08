@@ -165,6 +165,11 @@ private:
      * @brief The stop state for this direction (OpeningNormalStop or ClosingNormalStop).
      */
     MainLoopStep getStopStep(bool opening) const;
+    /**
+     * @brief Fully open/closed: at the limit the motor goes off; short of it, push on with extra force.
+     * @return true while pushing
+     */
+    bool pushToLimit(bool opening);
 
     /**
      * @brief Unlock if needed, switch the light on and start the motor in direction (was StartMotor).
