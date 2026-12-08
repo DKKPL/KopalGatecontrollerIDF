@@ -74,3 +74,17 @@ Het gedrag van de poort verandert niet.
   controles verandert, maar het zijn allemaal gewone leesoproepen, dus het
   resultaat is hetzelfde. Bouwt. Nog **niet** getest op het board (niet
   aangesloten).
+- **n5** (2026-12-08): de knoppen na een stop (Open, Close, OSC, Pedestrian)
+  stonden bijna gelijk in beide stoptoestanden. Nu is het één functie:
+  `handleStopPresses(opening)`. De twee echte verschillen zijn nu zichtbare
+  `if`'s: Close na sluiten beweegt enkel als de poort niet helemaal dicht is,
+  en OSC gaat de andere kant op (na sluiten open, na openen dicht). Geen
+  gedragsverandering. Bouwt. Nog **niet** getest op het board (niet
+  aangesloten).
+- **l1** (2026-12-08): de eindeloopschakelaars (LSO en LSC) worden bovenaan
+  elke doorloop gelezen. De stoptoestanden lazen ze daarna nog eens
+  (`standstillAction()` LSO, `handleStopPresses()` LSC bij dicht), met
+  hetzelfde resultaat. Die twee extra leesoproepen zijn weg. Verandert een
+  eindeloop tijdens de doorloop, dan wekt dat de poort opnieuw en leest de
+  volgende doorloop het. Bouwt. Nog **niet** getest op het board (niet
+  aangesloten).

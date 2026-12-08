@@ -435,7 +435,7 @@ bool GateController::untilStandstillAction()
     return false;
 }
 
-// Motor stands still: lock and light now, save the stop counter once, read LSO again.
+// Motor stands still: lock and light now, save the stop counter once.
 void GateController::standstillAction()
 {
     // Lock and light now (the call at the top of the pass came while the motor still ran out)
@@ -447,8 +447,6 @@ void GateController::standstillAction()
         stopCountSaved = true;
         store.saveStopCount(adv.getStopCount());
     }
-
-    isLsoActivated();   // refresh lsoActivated (and the position at LSO) for the checks after this
 }
 
 // Auto-close is on, its timer ran out and nothing blocks it (photocell, Open, not at a full stop position).
@@ -472,6 +470,65 @@ bool GateController::autoCloseDue() const
     }
     // The auto-close time ran out
     return autoCloseTimer.isDue();
+}
+
+// Button presses while stopped (priority: Open, Close, OSC, Pedestrian). OSC goes the other way.
+void GateController::handleStopPresses(bool opening)
+{
+    if (events.isSet(Event::Open)) {
+        pedestrianMode = false;
+        atPedestrianPosition = false;
+        events.clear(Event::Open);
+
+        if (!lsoActivated) {   // only if the gate is not fully open
+            events.clear(Event::Osc);   // new movement starts: drop pending OSC
+            events.clear(Event::Close); // open wins: a kept Close would stop the opening at once
+            if (checkPedestrianDirection() == -1 && events.getLevel(Level::PedestrianHeld)) {
+                pedestrianMode = true;
+            }
+            goTo(MainLoopStep::Opening, "Open button pressed");
+        }
+        return;
+    }
+
+    if (events.isSet(Event::Close)) {
+        pedestrianMode = false;
+        atPedestrianPosition = false;
+        events.clear(Event::Close);
+
+        // After closing: only if the gate is not fully closed
+        if (!opening && (completeClose || lscActivated)) {
+            return;
+        }
+        events.clear(Event::Osc);   // close wins, drop any pending OSC
+        if (checkPedestrianDirection() == 1 && events.getLevel(Level::PedestrianHeld)) {
+            pedestrianMode = true;
+        }
+        goTo(MainLoopStep::Closing, "Close button pressed");
+        return;
+    }
+
+    if (events.isSet(Event::Osc)) {
+        pedestrianMode = false;
+        atPedestrianPosition = false;
+        events.clear(Event::Osc);
+
+        const int pedDir = checkPedestrianDirection();
+        if ((pedDir == -1 || pedDir == 1) && events.getLevel(Level::PedestrianHeld)) {
+            pedestrianMode = true;
+        }
+        goTo(getMoveStep(!opening), "OSC button pressed");   // OSC: the other way
+        return;
+    }
+
+    if (events.isSet(Event::Pedestrian)) {
+        events.clear(Event::Pedestrian);
+        events.clear(Event::Osc);
+        moveToPedestrianPosition();
+        return;
+    }
+
+    updatePedestrianMode();
 }
 
 void GateController::runClosingNormalStop()
@@ -535,61 +592,7 @@ void GateController::runClosingNormalStop()
         return;
     }
 
-    // Buttons (priority: Open, Close, OSC, Pedestrian)
-    if (events.isSet(Event::Open)) {
-        pedestrianMode = false;
-        atPedestrianPosition = false;
-        events.clear(Event::Open);
-
-        if (!lsoActivated) {   // only if the gate is not fully open
-            events.clear(Event::Osc);   // new movement starts: drop pending OSC
-            events.clear(Event::Close); // open wins: a kept Close would stop the opening at once
-            if (checkPedestrianDirection() == -1 && events.getLevel(Level::PedestrianHeld)) {
-                pedestrianMode = true;
-            }
-            goTo(MainLoopStep::Opening, "Open button pressed");
-        }
-        return;
-    }
-
-    isLscActivated();
-
-    if (events.isSet(Event::Close)) {
-        pedestrianMode = false;
-        atPedestrianPosition = false;
-        events.clear(Event::Close);
-
-        if (!completeClose && !lscActivated) {   // only if the gate is not fully closed
-            events.clear(Event::Osc);
-            if (checkPedestrianDirection() == 1 && events.getLevel(Level::PedestrianHeld)) {
-                pedestrianMode = true;
-            }
-            goTo(MainLoopStep::Closing, "Close button pressed");
-        }
-        return;
-    }
-
-    if (events.isSet(Event::Osc)) {
-        pedestrianMode = false;
-        atPedestrianPosition = false;
-        events.clear(Event::Osc);
-
-        const int pedDir = checkPedestrianDirection();
-        if ((pedDir == -1 || pedDir == 1) && events.getLevel(Level::PedestrianHeld)) {
-            pedestrianMode = true;
-        }
-        goTo(MainLoopStep::Opening, "OSC button pressed");
-        return;
-    }
-
-    if (events.isSet(Event::Pedestrian)) {
-        events.clear(Event::Pedestrian);
-        events.clear(Event::Osc);
-        moveToPedestrianPosition();
-        return;
-    }
-
-    updatePedestrianMode();
+    handleStopPresses(false);
 }
 
 void GateController::runOpening()
@@ -692,56 +695,7 @@ void GateController::runOpeningNormalStop()
         return;
     }
 
-    if (events.isSet(Event::Open)) {
-        pedestrianMode = false;
-        atPedestrianPosition = false;
-        events.clear(Event::Open);
-
-        if (!lsoActivated) {
-            events.clear(Event::Osc);
-            events.clear(Event::Close); // open wins: a kept Close would stop the opening at once
-            if (checkPedestrianDirection() == -1 && events.getLevel(Level::PedestrianHeld)) {
-                pedestrianMode = true;
-            }
-            goTo(MainLoopStep::Opening, "Open button pressed");
-        }
-        return;
-    }
-
-    if (events.isSet(Event::Close)) {
-        pedestrianMode = false;
-        atPedestrianPosition = false;
-        events.clear(Event::Close);
-        events.clear(Event::Osc);   // close wins, drop any pending OSC
-
-        if (checkPedestrianDirection() == 1 && events.getLevel(Level::PedestrianHeld)) {
-            pedestrianMode = true;
-        }
-        goTo(MainLoopStep::Closing, "Close button pressed");
-        return;
-    }
-
-    if (events.isSet(Event::Osc)) {
-        pedestrianMode = false;
-        atPedestrianPosition = false;
-        events.clear(Event::Osc);
-
-        const int pedDir = checkPedestrianDirection();
-        if ((pedDir == -1 || pedDir == 1) && events.getLevel(Level::PedestrianHeld)) {
-            pedestrianMode = true;
-        }
-        goTo(MainLoopStep::Closing, "OSC button pressed");
-        return;
-    }
-
-    if (events.isSet(Event::Pedestrian)) {
-        events.clear(Event::Pedestrian);
-        events.clear(Event::Osc);
-        moveToPedestrianPosition();
-        return;
-    }
-
-    updatePedestrianMode();
+    handleStopPresses(true);
 }
 
 // Photocell (closing) or torque limit tripped: retry a torque alarm, then reverse or wait as set.

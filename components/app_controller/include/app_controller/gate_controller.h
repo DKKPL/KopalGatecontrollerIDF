@@ -175,13 +175,17 @@ private:
      */
     bool untilStandstillAction();
     /**
-     * @brief Motor stands still after a stop: lock and light now, save the stop counter once, read LSO again.
+     * @brief Motor stands still after a stop: lock and light now, save the stop counter once.
      */
     void standstillAction();
     /**
      * @brief Auto-close is on, its timer ran out and nothing blocks it.
      */
     bool autoCloseDue() const;
+    /**
+     * @brief Button presses while stopped (priority: Open, Close, OSC, Pedestrian). OSC goes the other way.
+     */
+    void handleStopPresses(bool opening);
 
     /**
      * @brief Unlock if needed, switch the light on and start the motor in direction (was StartMotor).
