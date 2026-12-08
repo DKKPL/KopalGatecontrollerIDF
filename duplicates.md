@@ -67,3 +67,10 @@ Het gedrag van de poort verandert niet.
   lezen. Nu is het één functie: `standstillAction()`. Geen
   gedragsverandering. Bouwt. Nog **niet** getest op het board (niet
   aangesloten).
+- **n4** (2026-12-08): de lange auto-close-voorwaarde stond twee keer in de
+  code (in een andere volgorde). Nu is het één functie: `autoCloseDue()`. Wat
+  er gebeurt als Pedestrian ingedrukt blijft, blijft per toestand verschillend
+  (bij open: enkel dicht tot de voetgangerspositie). De volgorde van de
+  controles verandert, maar het zijn allemaal gewone leesoproepen, dus het
+  resultaat is hetzelfde. Bouwt. Nog **niet** getest op het board (niet
+  aangesloten).

@@ -178,6 +178,10 @@ private:
      * @brief Motor stands still after a stop: lock and light now, save the stop counter once, read LSO again.
      */
     void standstillAction();
+    /**
+     * @brief Auto-close is on, its timer ran out and nothing blocks it.
+     */
+    bool autoCloseDue() const;
 
     /**
      * @brief Unlock if needed, switch the light on and start the motor in direction (was StartMotor).

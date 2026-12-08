@@ -451,6 +451,29 @@ void GateController::standstillAction()
     isLsoActivated();   // refresh lsoActivated (and the position at LSO) for the checks after this
 }
 
+// Auto-close is on, its timer ran out and nothing blocks it (photocell, Open, not at a full stop position).
+bool GateController::autoCloseDue() const
+{
+    // Auto-close is switched off
+    if (!commands.autoClose) {
+        return false;
+    }
+    // The gate may not close (photocell)
+    if (!safety.closeOk()) {
+        return false;
+    }
+    // The gate is not fully open (LSO) and not at the pedestrian position
+    if (!lsoActivated && checkPedestrianDirection() != 0) {
+        return false;
+    }
+    // Open is held or pressed
+    if (events.getLevel(Level::OpenHeld) || events.isSet(Event::Open)) {
+        return false;
+    }
+    // The auto-close time ran out
+    return autoCloseTimer.isDue();
+}
+
 void GateController::runClosingNormalStop()
 {
     // Pedestrian held at power-up (e.g. a time switch): the gate only moves on a new press,
@@ -503,9 +526,7 @@ void GateController::runClosingNormalStop()
     updateAutoCloseTimer();
 
     // Auto-close
-    if (commands.autoClose && safety.closeOk() && (checkPedestrianDirection() == 0 || lsoActivated) &&
-        !events.getLevel(Level::OpenHeld) && !events.isSet(Event::Open) &&
-        autoCloseTimer.isDue()) {
+    if (autoCloseDue()) {
         if (events.getLevel(Level::PedestrianHeld)) {
             return;   // no auto-close while pedestrian is held
         }
@@ -655,20 +676,16 @@ void GateController::runOpeningNormalStop()
     updateAutoCloseTimer();
 
     // Auto-close
-    if (commands.autoClose && safety.closeOk() && (checkPedestrianDirection() == 0 || lsoActivated) &&
-        autoCloseTimer.isDue() &&
-        !events.getLevel(Level::OpenHeld) && !events.isSet(Event::Open)) {
+    if (autoCloseDue()) {
         if (events.getLevel(Level::PedestrianHeld)) {
-            const int pedDir = checkPedestrianDirection();
-            // Pedestrian held and above pedestrian position: auto-close only down to pedestrian opening
-            if (pedDir == 1) {
+            // Pedestrian held and above the pedestrian position: auto-close only down to it
+            if (checkPedestrianDirection() == 1) {
                 events.clear(Event::Osc);
                 atPedestrianPosition = false;
                 pedestrianMode = true;
                 goTo(MainLoopStep::Closing, "Auto-close to pedestrian position (pedestrian held)");
             }
-            // Already at pedestrian position (or below): stay there
-            return;
+            return;   // already at the pedestrian position (or below): stay there
         }
         events.clear(Event::Osc);
         goTo(MainLoopStep::Closing, "Auto-close triggered");
