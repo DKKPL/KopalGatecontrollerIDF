@@ -435,6 +435,22 @@ bool GateController::untilStandstillAction()
     return false;
 }
 
+// Motor stands still: lock and light now, save the stop counter once, read LSO again.
+void GateController::standstillAction()
+{
+    // Lock and light now (the call at the top of the pass came while the motor still ran out)
+    engageLockAfterMotorStop();
+    passageLightOffAfterMotorStop();
+
+    // Save the stop counter if it changed
+    if (!stopCountSaved) {
+        stopCountSaved = true;
+        store.saveStopCount(adv.getStopCount());
+    }
+
+    isLsoActivated();   // refresh lsoActivated (and the position at LSO) for the checks after this
+}
+
 void GateController::runClosingNormalStop()
 {
     // Pedestrian held at power-up (e.g. a time switch): the gate only moves on a new press,
@@ -464,17 +480,7 @@ void GateController::runClosingNormalStop()
         return;
     }
 
-    // Standstill: lock and light now (the call at the top of the pass came while the motor still ran out)
-    engageLockAfterMotorStop();
-    passageLightOffAfterMotorStop();
-
-    // Save the stop counter if it changed
-    if (!stopCountSaved) {
-        stopCountSaved = true;
-        store.saveStopCount(adv.getStopCount());
-    }
-
-    isLsoActivated();
+    standstillAction();
 
     // Duration test: simulate an open command after the gate is completely closed
     if (adv.getSimOpenEnabled() && completeClose) {
@@ -644,16 +650,7 @@ void GateController::runOpeningNormalStop()
         return;
     }
 
-    // Standstill: lock and light now (the call at the top of the pass came while the motor still ran out)
-    engageLockAfterMotorStop();
-    passageLightOffAfterMotorStop();
-
-    if (!stopCountSaved) {
-        stopCountSaved = true;
-        store.saveStopCount(adv.getStopCount());
-    }
-
-    isLsoActivated();
+    standstillAction();
 
     updateAutoCloseTimer();
 

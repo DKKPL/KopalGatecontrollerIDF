@@ -62,3 +62,8 @@ Het gedrag van de poort verandert niet.
   10 ms de encoder lezen) stond in beide stoptoestanden. Nu is het één functie:
   `untilStandstillAction()`. Geen gedragsverandering. Bouwt. Nog **niet**
   getest op het board (niet aangesloten).
+- **n3** (2026-12-08): zodra de motor stilstaat deden beide stoptoestanden
+  hetzelfde: slot en licht, de stopteller één keer opslaan en LSO opnieuw
+  lezen. Nu is het één functie: `standstillAction()`. Geen
+  gedragsverandering. Bouwt. Nog **niet** getest op het board (niet
+  aangesloten).
