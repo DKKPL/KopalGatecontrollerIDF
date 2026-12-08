@@ -240,15 +240,24 @@ void GateController::goTo(MainLoopStep next, const char* reason)
 void GateController::enterState(MainLoopStep state)
 {
     switch (state) {
-    case MainLoopStep::Closing:                     enterClosing(); break;
-    case MainLoopStep::ClosingNormalStop:           enterClosingNormalStop(); break;
-    case MainLoopStep::Opening:                     enterOpening(); break;
-    case MainLoopStep::OpeningNormalStop:           enterOpeningNormalStop(); break;
-    case MainLoopStep::SafetyCloseAfterClosing:     enterSafetyCloseAfterClosing(); break;
-    case MainLoopStep::SafetyOpenCloseAfterClosing: enterSafetyOpenCloseAfterClosing(); break;
-    case MainLoopStep::SafetyOpenAfterOpening:      enterSafetyOpenAfterOpening(); break;
-    case MainLoopStep::SafetyOpenCloseAfterOpening: enterSafetyOpenCloseAfterOpening(); break;
-    default: break;
+    case MainLoopStep::ClosingNormalStop:
+    case MainLoopStep::OpeningNormalStop:
+        stopMotor();                                  // also clears the ramp
+        torqueRetryCounter = 0;                       // reset the torque retry counter
+        untilStandstillTimer.start(kPollIntervalMs);  // first run-out check 10 ms after the stop (as before)
+        break;
+    case MainLoopStep::SafetyCloseAfterClosing:
+    case MainLoopStep::SafetyOpenAfterOpening:
+        stopMotor();
+        waitingForSafeties = false;
+        break;
+    case MainLoopStep::SafetyOpenCloseAfterClosing:
+    case MainLoopStep::SafetyOpenCloseAfterOpening:
+        stopMotor(true);                              // safety edge: force stop
+        waitingForSafeties = false;
+        break;
+    default:
+        break;                                        // Opening, Closing: the motor starts in run
     }
 }
 
@@ -270,15 +279,18 @@ void GateController::runState()
 void GateController::exitState(MainLoopStep state)
 {
     switch (state) {
-    case MainLoopStep::Closing:                     exitClosing(); break;
-    case MainLoopStep::ClosingNormalStop:           exitClosingNormalStop(); break;
-    case MainLoopStep::Opening:                     exitOpening(); break;
-    case MainLoopStep::OpeningNormalStop:           exitOpeningNormalStop(); break;
-    case MainLoopStep::SafetyCloseAfterClosing:     exitSafetyCloseAfterClosing(); break;
-    case MainLoopStep::SafetyOpenCloseAfterClosing: exitSafetyOpenCloseAfterClosing(); break;
-    case MainLoopStep::SafetyOpenAfterOpening:      exitSafetyOpenAfterOpening(); break;
-    case MainLoopStep::SafetyOpenCloseAfterOpening: exitSafetyOpenCloseAfterOpening(); break;
-    default: break;
+    case MainLoopStep::ClosingNormalStop:
+    case MainLoopStep::OpeningNormalStop:
+        untilStandstillTimer.stop();
+        break;
+    case MainLoopStep::SafetyCloseAfterClosing:
+    case MainLoopStep::SafetyOpenAfterOpening:
+    case MainLoopStep::SafetyOpenCloseAfterClosing:
+    case MainLoopStep::SafetyOpenCloseAfterOpening:
+        waitingForSafeties = false;   // the loop handles the safety edge again
+        break;
+    default:
+        break;
     }
 }
 
@@ -305,10 +317,6 @@ MainLoopStep GateController::getMoveStep(bool opening) const
 MainLoopStep GateController::getStopStep(bool opening) const
 {
     return opening ? MainLoopStep::OpeningNormalStop : MainLoopStep::ClosingNormalStop;
-}
-
-void GateController::enterClosing()
-{
 }
 
 void GateController::runClosing()
@@ -383,20 +391,6 @@ void GateController::runClosing()
 
     // 6. While moving: speed zones, ramp, trace (was in the main loop)
     motion.tick();
-}
-
-void GateController::exitClosing()
-{
-}
-
-void GateController::enterClosingNormalStop()
-{
-    stopMotor();   // also clears the ramp
-
-    // Reset the torque retry counter
-    torqueRetryCounter = 0;
-
-    untilStandstillTimer.start(kPollIntervalMs);   // first run-out check 10 ms after the stop (as before)
 }
 
 void GateController::runClosingNormalStop()
@@ -549,15 +543,6 @@ void GateController::runClosingNormalStop()
     updatePedestrianMode();
 }
 
-void GateController::exitClosingNormalStop()
-{
-    untilStandstillTimer.stop();
-}
-
-void GateController::enterOpening()
-{
-}
-
 void GateController::runOpening()
 {
     // Already opening: an Open press means nothing (it would reopen the gate after the next stop)
@@ -622,18 +607,6 @@ void GateController::runOpening()
 
     // 6. While moving: speed zones, ramp, trace (was in the main loop)
     motion.tick();
-}
-
-void GateController::exitOpening()
-{
-}
-
-void GateController::enterOpeningNormalStop()
-{
-    stopMotor();   // also clears the ramp
-    torqueRetryCounter = 0;
-
-    untilStandstillTimer.start(kPollIntervalMs);   // first run-out check 10 ms after the stop (as before)
 }
 
 void GateController::runOpeningNormalStop()
@@ -755,17 +728,6 @@ void GateController::runOpeningNormalStop()
     updatePedestrianMode();
 }
 
-void GateController::exitOpeningNormalStop()
-{
-    untilStandstillTimer.stop();
-}
-
-void GateController::enterSafetyCloseAfterClosing()
-{
-    stopMotor();   // also clears the ramp
-    waitingForSafeties = false;
-}
-
 // Photocell (closing) or torque limit tripped: retry a torque alarm, then reverse or wait as set.
 void GateController::runSafetyStop(bool opening)
 {
@@ -801,28 +763,6 @@ void GateController::runSafetyStop(bool opening)
         return;   // still waiting: a safety input or its timer wakes the gate
     }
     goTo(adv.getSafetyResume() ? getMoveStep(opening) : getStopStep(opening), "Safety clear");
-}
-
-void GateController::exitSafetyCloseAfterClosing()
-{
-    waitingForSafeties = false;   // the loop handles the safety edge again
-}
-
-void GateController::enterSafetyOpenAfterOpening()
-{
-    stopMotor();   // also clears the ramp
-    waitingForSafeties = false;
-}
-
-void GateController::exitSafetyOpenAfterOpening()
-{
-    waitingForSafeties = false;   // the loop handles the safety edge again
-}
-
-void GateController::enterSafetyOpenCloseAfterClosing()
-{
-    stopMotor(true);   // also clears the ramp
-    waitingForSafeties = false;
 }
 
 // Safety edge pressed: wait until all safeties are clear; then a new press decides, else the settings.
@@ -865,22 +805,6 @@ void GateController::runSafetyEdgeStop(bool opening)
     } else {
         goTo(adv.getSafetyResume() ? getMoveStep(opening) : getStopStep(opening), "Safety edge clear");
     }
-}
-
-void GateController::exitSafetyOpenCloseAfterClosing()
-{
-    waitingForSafeties = false;   // the loop handles the safety edge again
-}
-
-void GateController::enterSafetyOpenCloseAfterOpening()
-{
-    stopMotor(true);   // also clears the ramp
-    waitingForSafeties = false;
-}
-
-void GateController::exitSafetyOpenCloseAfterOpening()
-{
-    waitingForSafeties = false;   // the loop handles the safety edge again
 }
 
 void GateController::startMotor(Direction direction)
@@ -1127,17 +1051,22 @@ bool GateController::ensureSafetyAndResume(Direction direction)
     return false;
 }
 
+// Start the safety wait: from now on only presses made during the wait count.
+void GateController::startSafetyWait()
+{
+    waitingForSafeties = true;
+    // Pedestrian is kept: Closing sets it itself when the photocell trips in the pedestrian zone (back to that position after the wait)
+    events.clearMask(kStatePresses & ~Events::bit(Event::Pedestrian));
+    commands.update();
+}
+
 bool GateController::allSafetiesOkAgain()
 {
-    // First call starts the wait: only presses after this count.
-    // Pedestrian is kept: Closing sets it itself when the photocell trips in the pedestrian zone (back to that position after the wait)
     if (!waitingForSafeties) {
-        waitingForSafeties = true;
-        events.clearMask(kStatePresses & ~Events::bit(Event::Pedestrian));
-        commands.update();
-        return safety.allOk();
+        startSafetyWait();    // first call: the wait starts here
+    } else {
+        pollSafetyInputs();   // as in the old wait loop (also resets a torque alarm, with backtrack)
     }
-    pollSafetyInputs();   // as in the old wait loop (also resets a torque alarm, with backtrack)
     return safety.allOk();
 }
 

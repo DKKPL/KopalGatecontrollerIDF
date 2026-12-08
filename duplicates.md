@@ -1,0 +1,58 @@
+# Dubbele code opruimen (`gate_controller.cpp`)
+
+Stap per stap, zoals gekozen op de reviewpagina "Gate Controller Cleanup".
+Het gedrag van de poort verandert niet.
+
+- **p1** (2026-12-07): de keuze bij een Pedestrian-druk (naar de
+  voetgangerspositie, of helemaal dicht als de poort er al staat) stond 4 keer
+  in de code. Nu is het één functie: `moveToPedestrianPosition()`. In de twee
+  veiligheidslijst-toestanden is de logtekst korter ("after safety" valt weg).
+  Bouwt. Nog **niet** getest op het board (niet aangesloten).
+- **p2** (2026-12-07): de controle "voetgangersmodus en de voetgangerspositie
+  bereikt: stoppen" stond 3 keer in de code (openen, sluiten en bij het lezen
+  van de encoder). Nu is het één functie: `stopAtPedestrianPosition()`. De drie
+  logteksten worden één ("Pedestrian position reached"). Bouwt. Nog **niet**
+  getest op het board (niet aangesloten).
+- **p3** (2026-12-07): `isInPedestrianArea()` deed hetzelfde als
+  `checkPedestrianDirection() == 0` (de poort staat op de voetgangerspositie,
+  binnen de marge van 0,1 m). De functie is weg; `updatePedestrianMode()`
+  gebruikt nu `checkPedestrianDirection()`. Bouwt. Nog **niet** getest op het
+  board (niet aangesloten).
+- **p4** (2026-12-07): twee `goTo()`-oproepen naar de toestand waarin de poort
+  al stond (Closing in `runClosing()`, Opening in `runOpening()`) deden niets.
+  Ze zijn weg. Bouwt. Nog **niet** getest op het board (niet aangesloten).
+- **b1** (2026-12-07): nieuwe functies `getMoveStep(opening)` (Opening of
+  Closing) en `getStopStep(opening)` (OpeningNormalStop of ClosingNormalStop).
+  Nog niet gebruikt; de volgende stappen (s1, s2, n5, m1) gebruiken ze. Bouwt.
+- **s2** (2026-12-07): de twee veiligheidslijst-toestanden
+  (SafetyOpenCloseAfterClosing en SafetyOpenCloseAfterOpening) hadden dezelfde
+  code. Nu is het één functie: `runSafetyEdgeStop(opening)`. Enkel de
+  instelling (WaitSocDc bij sluiten, WaitSocDo bij openen) en de richting
+  verschillen. De 8 toestanden blijven. De logteksten zonder knopdruk zijn
+  korter ("Safety edge: reverse", "Safety edge clear"). Bouwt. Nog **niet**
+  getest op het board (niet aangesloten).
+- **Namen** (2026-12-08): de nieuwe namen ClosingEdgeHit/OpeningEdgeHit en
+  ClosingBlocked/OpeningBlocked zijn teruggedraaid: de klant wil de namen van
+  de toestanden niet veranderd. Alle toestanden en hun functies heten weer
+  zoals voordien. Bouwt.
+- **s1** (2026-12-08): de twee foto-/koppelalarm-toestanden
+  (SafetyCloseAfterClosing en SafetyOpenAfterOpening) hadden bijna dezelfde
+  code. Nu is het één functie: `runSafetyStop(opening)`. Enkel de instelling
+  (WaitScDc bij sluiten, WaitSoDo bij openen) en de richting verschillen; enkel
+  bij sluiten blijft de voetgangersmodus behouden voor het heropenen (zoals
+  voordien). De 8 toestanden en hun namen blijven. Kortere logteksten ("Retry
+  max reached", "Safety: reverse", "Safety clear"). Bouwt. Nog **niet**
+  getest op het board (niet aangesloten).
+- **w1** (2026-12-08): `allSafetiesOkAgain()` deed twee dingen: de eerste
+  keer start het de wachttijd (vlag `waitingForSafeties` zetten, oudere
+  knopdrukken wissen), daarna kijkt het de veiligheden na. Het starten is nu
+  een eigen functie: `startSafetyWait()`. Geen gedragsverandering. Bouwt. Nog
+  **niet** getest op het board (niet aangesloten).
+- **e1** (2026-12-08): 16 losse enter-/exit-functies (4 leeg, de rest
+  één tot drie regels die per paar hetzelfde deden) zijn weg. Het werk staat nu
+  gegroepeerd in `enterState()` en `exitState()`: stoptoestanden (motor stop,
+  retry-teller op 0, uitlooptimer), veiligheidstoestanden (motor stop,
+  veiligheidslijst met force stop) en bij het verlaten de timer of de
+  wachtvlag. Dezelfde regels lopen bij dezelfde toestandswissel; geen
+  gedragsverandering. Bouwt. Nog **niet** getest op het board (niet
+  aangesloten).

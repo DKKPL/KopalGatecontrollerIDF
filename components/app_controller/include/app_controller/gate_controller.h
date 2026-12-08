@@ -101,7 +101,7 @@ private:
      */
     void goTo(MainLoopStep next, const char* reason);
     /**
-     * @brief Call the enter function of state.
+     * @brief Do the enter work of state (stop the motor, start the run-out timer, reset the wait).
      */
     void enterState(MainLoopStep state);
     /**
@@ -109,117 +109,50 @@ private:
      */
     void runState();
     /**
-     * @brief Call the exit function of state.
+     * @brief Do the exit work of state (stop the run-out timer, end the safety wait).
      */
     void exitState(MainLoopStep state);
 
     // Closing
     /**
-     * @brief Entering Closing.
-     */
-    void enterClosing();
-    /**
      * @brief Closing: watch safeties and stop/limit, keep the motor running (was State_Closing).
      */
     void runClosing();
-    /**
-     * @brief Leaving Closing.
-     */
-    void exitClosing();
 
     // ClosingNormalStop
-    /**
-     * @brief Entering ClosingNormalStop.
-     */
-    void enterClosingNormalStop();
     /**
      * @brief Stopped after closing: finish the stop, then wait for the next command or auto-close
      *        (was State_Closing_normal_stop).
      */
     void runClosingNormalStop();
-    /**
-     * @brief Leaving ClosingNormalStop.
-     */
-    void exitClosingNormalStop();
 
     // Opening
-    /**
-     * @brief Entering Opening.
-     */
-    void enterOpening();
     /**
      * @brief Opening: watch safeties and stop/limit, keep the motor running (was State_Opening).
      */
     void runOpening();
-    /**
-     * @brief Leaving Opening.
-     */
-    void exitOpening();
 
     // OpeningNormalStop
-    /**
-     * @brief Entering OpeningNormalStop.
-     */
-    void enterOpeningNormalStop();
     /**
      * @brief Stopped after opening: finish the stop, then wait for the next command or auto-close
      *        (was State_Opening_normal_stop).
      */
     void runOpeningNormalStop();
-    /**
-     * @brief Leaving OpeningNormalStop.
-     */
-    void exitOpeningNormalStop();
 
-    // SafetyCloseAfterClosing
-    /**
-     * @brief Entering SafetyCloseAfterClosing.
-     */
-    void enterSafetyCloseAfterClosing();
+    // SafetyCloseAfterClosing / SafetyOpenAfterOpening
     /**
      * @brief Photocell or torque limit tripped (SafetyCloseAfterClosing or SafetyOpenAfterOpening):
      *        retry a torque alarm, then reverse or wait as set.
      */
     void runSafetyStop(bool opening);
-    /**
-     * @brief Leaving SafetyCloseAfterClosing.
-     */
-    void exitSafetyCloseAfterClosing();
 
-    // SafetyOpenAfterOpening
-    /**
-     * @brief Entering SafetyOpenAfterOpening.
-     */
-    void enterSafetyOpenAfterOpening();
-    /**
-     * @brief Leaving SafetyOpenAfterOpening.
-     */
-    void exitSafetyOpenAfterOpening();
-
-    // SafetyOpenCloseAfterClosing
-    /**
-     * @brief Entering SafetyOpenCloseAfterClosing.
-     */
-    void enterSafetyOpenCloseAfterClosing();
+    // SafetyOpenCloseAfterClosing / SafetyOpenCloseAfterOpening
     /**
      * @brief Safety edge pressed (both SafetyOpenClose states): wait until all safeties are clear;
      *        then a new press decides, else the settings.
      */
     void runSafetyEdgeStop(bool opening);
-    /**
-     * @brief Leaving SafetyOpenCloseAfterClosing.
-     */
-    void exitSafetyOpenCloseAfterClosing();
 
-    // SafetyOpenCloseAfterOpening
-    /**
-     * @brief Entering SafetyOpenCloseAfterOpening.
-     */
-    void enterSafetyOpenCloseAfterOpening();
-    /**
-     * @brief Leaving SafetyOpenCloseAfterOpening.
-     */
-    void exitSafetyOpenCloseAfterOpening();
     /**
      * @brief Which movement the current safety state interrupted (for the back-off direction).
      */
@@ -297,6 +230,10 @@ private:
      * @return false when it had to wait.
      */
     bool ensureSafetyAndResume(Direction direction);
+    /**
+     * @brief Start the safety wait: set waitingForSafeties and drop presses made before it.
+     */
+    void startSafetyWait();
     /**
      * @brief Wait for all safeties without blocking: the first call starts the wait (only presses after
      *        it count), every call checks again.
