@@ -8,6 +8,19 @@ stoppen) blijft dezelfde, behalve de punten in deel 7.
 ## 1. Fouten in de poortlogica opgelost
 
 - De fouten uit het vorige document `fixes.md` werden opgelost.
+- **Getallen op de webpagina's** (2026-12-09): de controller controleert nu zelf
+  of elk getal binnen zijn grenzen ligt. Een waarde erbuiten wordt genegeerd en
+  de oude waarde blijft. Vroeger deed alleen de browser dat, en een ander
+  programma kon bv. EncPpr 0 opslaan (dan klopt het toerental niet meer) of een
+  enorme OpsLimt (de maximale looptijd liep dan over). OpsLimt (1-3600 s) en
+  SafetyWaitTime (0-600 s) hebben nu ook grenzen op de pagina.
+- **Encoderpulsen** (2026-12-09): de teller werd gelezen en daarna op 0 gezet.
+  Een puls die net tussen die twee stappen viel, ging verloren. Nu blijft de
+  teller doortellen en wordt het verschil met de vorige keer genomen.
+- **Opslaan via de webserver** (2026-12-09): elk POST-adres behalve `/advanced`
+  bewaarde de gewone instellingen. Nu doet alleen `/` dat; andere adressen
+  krijgen 404.
+- Bouwt. Nog **niet** getest op het board.
 
 ## 2. Modbus wacht op data in plaats van te pollen
 
