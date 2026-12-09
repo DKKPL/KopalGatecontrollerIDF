@@ -127,3 +127,11 @@ Het gedrag van de poort verandert niet.
   timer loopt alleen tijdens de voorwaarschuwing of de ontgrendelbeweging, en
   dan ontgrendelt de helper niet. Gedrag 1:1. Bouwt. Nog **niet** getest op het
   board (niet aangesloten).
+- **o2** (2026-12-09): de fotocel en het koppelalarm worden nu rechtstreeks
+  gelezen (`isPhotocellTriggered()` / `isTorqueLimitTriggered()` lezen het
+  niveau dat de Io-taak bijhoudt). `pollPhotocell()`, `pollTorqueLimit()` en
+  hun twee velden zijn weg; overal blijft alleen `pollSafetyEdge()` (die heeft
+  echte logica: de vrijgavetijd van de veiligheidslijst). Kleine
+  gedragsverandering: een controle ziet nu het nieuwste niveau in plaats van
+  dat van het begin van de doorgang (hoogstens één doorgang vroeger). Bouwt.
+  Nog **niet** getest op het board (niet aangesloten).

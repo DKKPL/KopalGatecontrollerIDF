@@ -50,25 +50,17 @@ public:
     bool allOk() const;
 
     /**
-     * @brief Read the photocell now; true when the beam is blocked (was IsPhotoCellTriggered).
-     */
-    bool pollPhotocell();
-    /**
-     * @brief Read the motor driver's torque alarm now; true when it is on (was IsTorqueLimitTriggered).
-     */
-    bool pollTorqueLimit();
-    /**
      * @brief Read the safety edge now; true when pressed, and it stays true until the edge has been
      *        released for SafetyEdgeWaitTime seconds (was IsSafetyEdgeTriggered).
      */
     bool pollSafetyEdge();
 
     /**
-     * @brief Result of the last pollPhotocell().
+     * @brief True while the photocell beam is blocked (read live; was IsPhotoCellTriggered).
      */
     bool isPhotocellTriggered() const;
     /**
-     * @brief Result of the last pollTorqueLimit().
+     * @brief True while the motor driver's torque alarm is on (read live; was IsTorqueLimitTriggered).
      */
     bool isTorqueLimitTriggered() const;
     /**
@@ -80,8 +72,6 @@ private:
     const Events& events;
     const AdvancedSettings& adv;
     bool safetyEdgeTriggered = false;
-    bool photocellTriggered = false;
-    bool torqueLimitTriggered = false;
     EventTimer edgeClearTimer;   ///< runs while the released edge waits SafetyEdgeWaitTime
 };
 

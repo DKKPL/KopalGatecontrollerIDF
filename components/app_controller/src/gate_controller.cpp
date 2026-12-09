@@ -180,12 +180,10 @@ void GateController::normalOperation()
         isLsoActivated();
         isLscActivated();
 
-        safety.pollPhotocell();
         safety.pollSafetyEdge();
         if (!waitingForSafeties) {   // not during a safety wait (the old wait loop did not do it either)
             safetyActions.handleSafetyEdgeIfNeeded(adv.getBtAftSe(), interruptedMovement(), motion.getOpening());
         }
-        safety.pollTorqueLimit();
 
         updateLockAndLight();
 
@@ -655,7 +653,7 @@ void GateController::runOpeningNormalStop()
 void GateController::runSafetyStop(bool opening)
 {
     // Once the wait has started, the torque alarm is handled there (as in the old wait loop)
-    if (!waitingForSafeties && safety.pollTorqueLimit()) {
+    if (!waitingForSafeties && safety.isTorqueLimitTriggered()) {
         ++torqueRetryCounter;
         ESP_LOGI(TAG, "Safety retry count: %d/%d", torqueRetryCounter, adv.getTorqueRetryMaxCount());
 
@@ -940,19 +938,15 @@ void GateController::moveToPedestrianPosition()
 
 void GateController::pollSafetyInputs()
 {
-    safety.pollPhotocell();
     safety.pollSafetyEdge();
     safetyActions.resetTorqueLimitIfTriggered(true, interruptedMovement(), motion.getOpening());   // no-op when not triggered
-    safety.pollTorqueLimit();
 }
 
 // False when a safety tripped and was waited out (the motor is restarted in `direction`).
 bool GateController::ensureSafetyAndResume(Direction direction)
 {
     // Status check only: no torque recovery while the motor may still be moving.
-    safety.pollPhotocell();
     safety.pollSafetyEdge();
-    safety.pollTorqueLimit();
 
     if (safety.allOk()) {
         return true;

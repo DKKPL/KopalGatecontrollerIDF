@@ -40,9 +40,7 @@ void TeachSequence::run()
     int64_t lastPrintOpenMs = 0;
 
     while (phase != TeachPhase::Done) {
-        g.safety.pollPhotocell();
         g.safety.pollSafetyEdge();
-        g.safety.pollTorqueLimit();
 
         // Any safety triggered: stop and wait until all are OK again.
         if (!g.safety.allOk()) {

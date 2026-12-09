@@ -21,12 +21,12 @@ SafetyActions::SafetyActions(Motor& motor, const Io& io, SafetyMonitor& monitor,
 
 bool SafetyMonitor::isPhotocellTriggered() const
 {
-    return photocellTriggered;
+    return events.getLevel(Level::Photocell);   // kept up to date by the Io task
 }
 
 bool SafetyMonitor::isTorqueLimitTriggered() const
 {
-    return torqueLimitTriggered;
+    return events.getLevel(Level::TorqueLimit);
 }
 
 bool SafetyMonitor::isSafetyEdgeTriggered() const
@@ -37,13 +37,13 @@ bool SafetyMonitor::isSafetyEdgeTriggered() const
 // True when closing is allowed: photocell and torque limit not triggered.
 bool SafetyMonitor::closeOk() const
 {
-    return !photocellTriggered && !torqueLimitTriggered;
+    return !isPhotocellTriggered() && !isTorqueLimitTriggered();
 }
 
 // True when opening is allowed: torque limit not triggered.
 bool SafetyMonitor::openOk() const
 {
-    return !torqueLimitTriggered;
+    return !isTorqueLimitTriggered();
 }
 
 // True when the safety edge is not triggered (blocks both directions).
@@ -55,16 +55,6 @@ bool SafetyMonitor::edgeOk() const
 bool SafetyMonitor::allOk() const
 {
     return closeOk() && openOk() && edgeOk();
-}
-
-bool SafetyMonitor::pollPhotocell()
-{
-    return photocellTriggered = events.getLevel(Level::Photocell);
-}
-
-bool SafetyMonitor::pollTorqueLimit()
-{
-    return torqueLimitTriggered = events.getLevel(Level::TorqueLimit);
 }
 
 bool SafetyMonitor::pollSafetyEdge()
@@ -151,21 +141,21 @@ Direction SafetyActions::applyBacktrackDirection(Interrupted interrupted, bool m
 
 void SafetyActions::resetTorqueLimitIfTriggered(bool doBacktrack, Interrupted interrupted, bool movingOpen)
 {
-    if (!monitor.pollTorqueLimit()) {
+    if (!monitor.isTorqueLimitTriggered()) {
         return;
     }
 
     constexpr int kOverallMaxAttempts = 5;
     int overallAttempts = 0;
 
-    while (monitor.pollTorqueLimit() && overallAttempts < kOverallMaxAttempts) {
+    while (monitor.isTorqueLimitTriggered() && overallAttempts < kOverallMaxAttempts) {
         ++overallAttempts;
         ESP_LOGI(TAG, "Torque limit triggered. Reset attempt %d/%d.", overallAttempts, kOverallMaxAttempts);
 
         constexpr int kMaxTries = 20;
         int tries = 0;
 
-        while (monitor.pollTorqueLimit() && tries < kMaxTries) {
+        while (monitor.isTorqueLimitTriggered() && tries < kMaxTries) {
             ESP_LOGI(TAG, "Still triggered, toggling motor disable/direction (try %d/%d)...", tries + 1, kMaxTries);
             motor.setDisabled(true);
 
@@ -202,7 +192,7 @@ void SafetyActions::resetTorqueLimitIfTriggered(bool doBacktrack, Interrupted in
         // Apply backtrack direction (writes direction pin and waits).
         applyBacktrackDirection(interrupted, movingOpen);
 
-        if (monitor.pollTorqueLimit()) {
+        if (monitor.isTorqueLimitTriggered()) {
             ESP_LOGI(TAG, "Torque limit still triggered after reset. Not backtracking.");
             continue;
         }
@@ -214,7 +204,7 @@ void SafetyActions::resetTorqueLimitIfTriggered(bool doBacktrack, Interrupted in
         }
     }
 
-    if (monitor.pollTorqueLimit()) {
+    if (monitor.isTorqueLimitTriggered()) {
         ESP_LOGI(TAG, "Torque limit persists after attempts. Entering fault/abort state.");
     }
 
