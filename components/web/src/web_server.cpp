@@ -20,21 +20,6 @@ static const char* TAG = "web";
 static constexpr const char* kAdminUser = "KopalAdmin";
 static constexpr const char* kAdminPass = "8610!";
 
-// Known OS/browser captive-portal probe URLs. Any GET to one of these
-// (or anything not matching "/", "/advanced" or "/trace") triggers the redirect
-// that pops up the captive-portal page on the client device.
-static constexpr const char* kCommonRedirects[] = {
-    "/generate_204",               // Android
-    "/fwlink",                     // Apple
-    "/hotspot-detect.html",        // Apple iOS
-    "/ncsi.txt",                   // Windows
-    "/connecttest.txt",            // Windows
-    "/redirect",                   // Microsoft
-    "/library/test/success.html",  // Google
-    "/canonical.html",             // Mozilla Firefox
-    "/success.txt",                // Mozilla Firefox
-};
-
 // Pages are sent in chunks of this size (see sendPage).
 static constexpr size_t kChunkSize = 1024;
 
@@ -160,15 +145,10 @@ esp_err_t WebServer::handleGet(httpd_req_t* req, const std::string& urlPath)
         return httpd_resp_send(req, reinterpret_cast<const char*>(logoJpgStart), logoJpgEnd - logoJpgStart);
     }
 
-    bool isKnownProbe = false;
-    for (const char* probe : kCommonRedirects) {
-        if (urlPath == probe) {
-            isKnownProbe = true;
-        }
-    }
-    const bool isCatchAll = urlPath != "/" && urlPath != "/advanced" && urlPath != "/trace";
-
-    if (isKnownProbe || isCatchAll) {
+    // Any other page triggers the redirect that pops up the captive-portal page on the client.
+    // This also covers the OS probe URLs: /generate_204 (Android), /hotspot-detect.html (Apple),
+    // /ncsi.txt and /connecttest.txt (Windows), /success.txt (Firefox) and others.
+    if (urlPath != "/" && urlPath != "/advanced" && urlPath != "/trace") {
         if (pub.getAutoRedirectEnabled()) {
             const std::string location = "http://" + softApIp + "/";
             return redirect(req, location.c_str());

@@ -208,3 +208,9 @@ Het gedrag van de poort verandert niet.
   de oude code: 10.815 verzoeken (alle leesfuncties, schrijven, coils,
   CLI-commando's, foute verzoeken), elk antwoord, commando en logregel gelijk.
   Bouwt. Nog **niet** getest op het board.
+- **Captive-portal lijst weg** (2026-12-09): de webserver had een lijst met
+  test-adressen van telefoons en computers (Android, Apple, Windows, Firefox).
+  Die lijst veranderde niets: elk adres buiten `/`, `/advanced` en `/trace`
+  wordt toch al doorgestuurd naar de portaalpagina, en alle adressen uit de
+  lijst vallen daaronder. De lijst staat nu als uitleg in een commentaar.
+  Gedrag 1:1. Bouwt. Nog **niet** getest op het board.
