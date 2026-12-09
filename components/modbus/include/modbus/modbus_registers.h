@@ -24,11 +24,6 @@ namespace modbus {
 constexpr int kDefaultSlaveId = 55;   // 0x37
 
 /**
- * @brief Firmware version "major.minor" for registers 102 and 103 (was FW_VERSION).
- */
-constexpr const char* kFwVersion = "0.9";
-
-/**
  * @brief What FC04 register 200 reads: the state of the CLI command (was CLI_STATUS_*).
  */
 enum class CliStatus : uint16_t {
@@ -81,8 +76,8 @@ enum class Register : uint16_t {
     // Identification
     TestRegister = 100,          ///< FC06 writes it; FC04 reads ~value & 0xFFFF, FC03 the raw value
     ModbusAddress = 101,         ///< slave address in use
-    FwMajor = 102,               ///< firmware version major
-    FwMinor = 103,               ///< firmware version minor
+    FwMajor = 102,               ///< firmware version major (git tag)
+    FwMinor = 103,               ///< firmware version minor (git tag)
     ReservedFirst = 104,         ///< 104-111 reserved (formerly IMEI), read 0
     ReservedLast = 111,          ///< last reserved address
     // Public settings, FC03/FC04 read and FC06 writes the same units
