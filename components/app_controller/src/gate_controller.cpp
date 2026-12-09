@@ -55,6 +55,7 @@ void GateController::setEntryPointHandler(std::function<void()> handler)
 
 void GateController::start()
 {
+    outputs.engageLock();  // the pins start low: set the lock pin to match locked = true (a magnet lock needs High)
     startIdleTimers();     // count the idle time from startup
 
     xTaskCreate(&GateController::taskEntry, "gate", kTaskStack, this, kTaskPriority, &task);
@@ -153,26 +154,12 @@ void GateController::run()
 
 void GateController::normalOperation()
 {
-    int64_t lastPrintMs = 0;
-
     // Presses during teach or homing are not commands (the old polling did not see them either).
     // Settings stay: web settings and the Modbus auto-close toggle (coil 9) are handled after teach.
     events.clearMask(kAllEvents & ~Events::bit(Event::ApplySettings) & ~Events::bit(Event::AutoCloseToggle));
 
     // Main operation loop: read inputs, update state, dispatch the state handler, sleep until an event.
     while (!restartRequested) {
-        if (motion.getMoving()) {
-            updatePositionAndRpm();
-        }
-
-        const int64_t now = nowMs();
-        if (now - lastPrintMs >= 2000) {
-            ESP_LOGD(TAG, "Status: counterTotal=%lld, torque=%.2f, speed (rpm)=%.2f, POS_O=%lld",
-                     static_cast<long long>(motion.getPosition()), motor.getTorque(), motion.getRpm(),
-                     static_cast<long long>(teach.getPosO()));
-            lastPrintMs = now;
-        }
-
         // Inputs: button levels; presses stay set as events until a state clears them
         commands.update();
         applySettingsIfAsked();   // was PollRemoteCommands(); ProcessModbusCli/DrainMbLog -> Modbus task
@@ -191,11 +178,12 @@ void GateController::normalOperation()
         // While auto-close is on and SF_C is triggered, the lock and light wait; they count again from when it clears.
         // Not during a safety wait: there the lock and light wait until the safeties are clear (as before).
         if (!waitingForSafeties) {
-            const bool holdIdle = commands.autoClose && !safety.closeOk() && !motion.getMoving();
+            const bool moving = motion.getMoving();
+            const bool holdIdle = commands.autoClose && !safety.closeOk() && !moving;
             if (holdIdle) {
                 lockTimer.stop();
                 lightTimer.stop();
-            } else if (idleHeld && !motion.getMoving()) {
+            } else if (idleHeld && !moving) {
                 startIdleTimers();
             }
             idleHeld = holdIdle;
@@ -320,6 +308,20 @@ MainLoopStep GateController::getStopStep(bool opening) const
 // Opening or Closing: check safeties, stop presses and limits, then drive.
 void GateController::runMoving(bool opening)
 {
+    // Moving: read the encoder, check the max run time, and log the progress every 2 s (debug)
+    if (motion.getMoving()) {
+        motion.readEncoder(true, true);
+        checkMaxRunTimeExceeded();
+
+        const int64_t now = nowMs();
+        if (now - lastProgressLogMs >= 2000) {
+            ESP_LOGD(TAG, "Status: counterTotal=%lld, torque=%.2f, speed (rpm)=%.2f, POS_O=%lld",
+                     static_cast<long long>(motion.getPosition()), motor.getTorque(), motion.getRpm(),
+                     static_cast<long long>(teach.getPosO()));
+            lastProgressLogMs = now;
+        }
+    }
+
     // Same direction again: means nothing (it would move again after the next stop)
     events.clear(opening ? Event::Open : Event::Close);
 
@@ -1033,8 +1035,9 @@ void GateController::updateLockAndLight()
     if (holdLockAndLight()) {
         return;
     }
-    if ((lockTimer.isDue() && !motion.getMoving()) ||
-        (step == MainLoopStep::ClosingNormalStop && completeClose)) {
+    if (!outputs.isLocked() &&
+        ((lockTimer.isDue() && !motion.getMoving()) ||
+         (step == MainLoopStep::ClosingNormalStop && completeClose))) {
         outputs.engageLock();
     }
     if (outputs.isPassageLightOn() && !motion.getMoving() &&

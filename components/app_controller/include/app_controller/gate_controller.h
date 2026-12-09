@@ -329,6 +329,7 @@ private:
     bool restartRequested = false;
     bool skipHomingOnNextEntry = false;
     bool idleHeld = false;            ///< lock and light timers held by SF_C with auto-close on
+    int64_t lastProgressLogMs = 0;    ///< runMoving(): last debug progress log
 
     // Timers: each sets Event::Timer when it runs out
     EventTimer lockTimer;            ///< idle time after a stop before the lock engages (and the beacon pre-warns)

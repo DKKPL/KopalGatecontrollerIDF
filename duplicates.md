@@ -152,3 +152,37 @@ Het gedrag van de poort verandert niet.
   geen state meer die maar één doorgang duurt (bv. een NormalStop die meteen
   naar Closing gaat). De poort zelf doet hetzelfde. Bouwt. Nog **niet**
   getest op het board (niet aangesloten).
+- **Statuslog enkel tijdens bewegen** (2026-12-09): de debuglog (elke 2 s:
+  positie, koppel, toerental, POS_O) staat nu in het blok dat alleen loopt
+  als de motor draait, naast `updatePositionAndRpm()`. Bij stilstand
+  veranderen die waarden niet en drukte hij op willekeurige momenten (enkel
+  bij een event). Enkel de debuglog verandert (`ESP_LOGD`, normaal uit); de
+  poort doet hetzelfde. Bouwt. Nog **niet** getest op het board (niet
+  aangesloten).
+- **Encoder lezen in `runMoving()`** (2026-12-09): de motor start in de
+  normale werking alleen in Opening/Closing, dus het encoder lezen, de
+  max-looptijdcontrole en de voortgangslog (elke 2 s) staan nu bovenaan
+  `runMoving()` in plaats van bovenaan de hoofdlus. Zo doet de lus enkel nog
+  ingangen en uitgangen. De dubbele `stopAtPedestrianPosition()` (ook in
+  `updatePositionAndRpm()`) valt weg; die functie gebruikt alleen teach nog.
+  Nieuw veld `lastProgressLogMs`. Kleine **gedragsverandering** in de
+  volgorde: (1) de encoder wordt nu na de eindeloopschakelaars gelezen, dus
+  bij het bereiken van LSO is de positie één doorgang `posO` + enkele pulsen,
+  de volgende doorgang zet ze terug; (2) de voetgangersstop komt nu na de
+  veiligheids- en eindcontroles, dus een veiligheid die in dezelfde 10 ms
+  afgaat wint. Bouwt. Nog **niet** getest op het board (niet aangesloten).
+- **o7 – `getMoving()` één keer in de idle-wacht** (2026-12-09): het blok
+  dat lock/licht laat wachten bij auto-close leest `motion.getMoving()` nu
+  één keer in `moving`. 1:1. Bouwt. Nog **niet** getest op het board (niet
+  aangesloten).
+- **o8 – Vergrendelen enkel als nog niet vergrendeld** (2026-12-09):
+  `updateLockAndLight()` roept `engageLock()` alleen nog op als
+  `!outputs.isLocked()`. Voordien schreef elke wake bij stilstand (knop,
+  fotocel, auto-close timer) de Lock- en Flash-pinnen opnieuw met dezelfde
+  waarde. Daarvoor moest de pin ook bij het opstarten kloppen: alle pinnen
+  starten laag, maar `locked` start op `true`. Bij een magneetslot (vergrendeld
+  = hoog) zou het slot dan open blijven. Daarom zet `start()` nu meteen
+  `engageLock()`. Kleine **gedragsverandering**: een magneetslot vergrendelt
+  meteen bij het opstarten in plaats van na de IdleLockTimeout (standaard
+  20 s). Bij een solenoïde verandert niets (laag = vergrendeld). Bouwt. Nog
+  **niet** getest op het board (niet aangesloten).
