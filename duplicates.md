@@ -135,3 +135,20 @@ Het gedrag van de poort verandert niet.
   gedragsverandering: een controle ziet nu het nieuwste niveau in plaats van
   dat van het begin van de doorgang (hoogstens één doorgang vroeger). Bouwt.
   Nog **niet** getest op het board (niet aangesloten).
+- **o3** (2026-12-09): tijdens het wachten op de veiligheden riep
+  `allSafetiesOkAgain()` `pollSafetyInputs()` op, die de veiligheidslijst een
+  tweede keer las in dezelfde doorgang. De lijst wordt bovenaan elke doorgang
+  gelezen, fotocel en koppel zijn sinds o2 live. Nu wordt alleen nog een
+  koppelalarm gereset (met terugrijden). Gedrag 1:1. Bouwt. Nog **niet**
+  getest op het board (niet aangesloten).
+- **o5** (2026-12-09): de statuslog (elke 2 s) riep `nowMs()` twee keer op:
+  één keer om te vergelijken, één keer om te onthouden. Nu één keer gelezen in
+  `now`. Gedrag 1:1. Bouwt. Nog **niet** getest op het board (niet
+  aangesloten).
+- **o6** (2026-12-09): `publishStatus()` (mutex en ~20 velden kopiëren) liep
+  na elke doorgang, ook als de state net veranderde en de lus de nieuwe state
+  meteen opnieuw draait. Nu pas vlak voor het slapen, als de state vaststaat.
+  Kleine **gedragsverandering** (enkel de status): Modbus en de webpagina zien
+  geen state meer die maar één doorgang duurt (bv. een NormalStop die meteen
+  naar Closing gaat). De poort zelf doet hetzelfde. Bouwt. Nog **niet**
+  getest op het board (niet aangesloten).

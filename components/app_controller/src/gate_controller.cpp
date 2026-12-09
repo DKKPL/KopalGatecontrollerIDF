@@ -165,11 +165,12 @@ void GateController::normalOperation()
             updatePositionAndRpm();
         }
 
-        if (nowMs() - lastPrintMs >= 2000) {
+        const int64_t now = nowMs();
+        if (now - lastPrintMs >= 2000) {
             ESP_LOGD(TAG, "Status: counterTotal=%lld, torque=%.2f, speed (rpm)=%.2f, POS_O=%lld",
                      static_cast<long long>(motion.getPosition()), motor.getTorque(), motion.getRpm(),
                      static_cast<long long>(teach.getPosO()));
-            lastPrintMs = nowMs();
+            lastPrintMs = now;
         }
 
         // Inputs: button levels; presses stay set as events until a state clears them
@@ -205,13 +206,13 @@ void GateController::normalOperation()
         const uint32_t pressesBefore = events.get() & kStatePresses;   // the presses this state run sees
         runState();         // Opening and Closing also tick Motion (speed zones, ramp, trace)
 
-        publishStatus();    // new: snapshot for Modbus / web
-
         // The state changed: run the new state right away instead of waiting for an event.
         if (stepChanged) {
             stepChanged = false;
             continue;
         }
+
+        publishStatus();    // snapshot for Modbus / web, once the state is settled
 
         // Sleep until something new happens: while the motor runs Motion sets Event::Tick every 10 ms,
         // the timers set Event::Timer. Presses still waiting for a state are left out of the mask,
@@ -977,7 +978,8 @@ bool GateController::allSafetiesOkAgain()
     if (!waitingForSafeties) {
         startSafetyWait();    // first call: the wait starts here
     } else {
-        pollSafetyInputs();   // as in the old wait loop (also resets a torque alarm, with backtrack)
+        // Edge read at the top of this pass, photocell and torque are live: only reset a torque alarm (with backtrack)
+        safetyActions.resetTorqueLimitIfTriggered(true, interruptedMovement(), motion.getOpening());
     }
     return safety.allOk();
 }
