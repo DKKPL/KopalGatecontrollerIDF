@@ -199,3 +199,12 @@ Het gedrag van de poort verandert niet.
   je ook meteen waar de modellen verschillen. Dezelfde waarden en dezelfde
   logtekst; op de pc vergeleken met de oude code, voor elk model: alles gelijk.
   Bouwt. Nog **niet** getest op het board.
+- **Modbus samengevoegd** (2026-12-09): FC01 en FC02 delen nu één functie,
+  net als FC03 en FC04. De registers die FC03 en FC04 hetzelfde lezen
+  (identificatie 101-111 en de instellingen 120-126) staan op één plek; alleen
+  register 100 en 200 lezen verschillend. De firmwareversie staat nu als twee
+  getallen in de code in plaats van als tekst die bij elk verzoek ontleed
+  werd. De vijf logregels voor de coils zijn er één. Op de pc vergeleken met
+  de oude code: 10.815 verzoeken (alle leesfuncties, schrijven, coils,
+  CLI-commando's, foute verzoeken), elk antwoord, commando en logregel gelijk.
+  Bouwt. Nog **niet** getest op het board.

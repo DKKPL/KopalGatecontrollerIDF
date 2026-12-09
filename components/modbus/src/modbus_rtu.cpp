@@ -173,10 +173,10 @@ void ModbusSlave::run()
 
         const uint8_t fc = rxBuf[1];
         switch (static_cast<modbus::FunctionCode>(fc)) {
-        case modbus::FunctionCode::ReadCoils: handleReadCoils(rxBuf, rxLen); break;
-        case modbus::FunctionCode::ReadDiscreteInputs: handleReadDiscreteInputs(rxBuf, rxLen); break;
-        case modbus::FunctionCode::ReadHoldingRegisters: handleReadHoldingRegisters(rxBuf, rxLen); break;
-        case modbus::FunctionCode::ReadInputRegisters: handleReadInputRegisters(rxBuf, rxLen); break;
+        case modbus::FunctionCode::ReadCoils:
+        case modbus::FunctionCode::ReadDiscreteInputs: handleReadBits(rxBuf, rxLen); break;
+        case modbus::FunctionCode::ReadHoldingRegisters:
+        case modbus::FunctionCode::ReadInputRegisters: handleReadRegisters(rxBuf, rxLen); break;
         case modbus::FunctionCode::WriteSingleCoil: handleWriteSingleCoil(rxBuf, rxLen); break;
         case modbus::FunctionCode::WriteSingleRegister: handleWriteSingleRegister(rxBuf, rxLen); break;
         default:
@@ -248,60 +248,39 @@ int ModbusSlave::receiveFrame(uint8_t* buf, int size)
     return 0;
 }
 
-// FC01 Read Coils. Coils 1-9 are momentary command triggers: always 0 between commands.
-// Wire address N is coil N + 1.
-void ModbusSlave::handleReadCoils(const uint8_t* req, int reqLen)
+// FC01 Read Coils and FC02 Read Discrete Inputs. Coils 1-9 are momentary command triggers:
+// always 0 between commands. The discrete inputs are input registers 1-22 as bits.
+// Wire address N is number N + 1.
+void ModbusSlave::handleReadBits(const uint8_t* req, int reqLen)
 {
+    const uint8_t fc = req[1];
     if (reqLen < 6) {
-        sendException(0x01, 0x03);
+        sendException(fc, 0x03);
         return;
     }
 
     const int start = firstNumber(req);
     const int count = (req[4] << 8) | req[5];
+    const bool coils = fc == static_cast<uint8_t>(modbus::FunctionCode::ReadCoils);
+    const int last = coils ? 9 : 22;   // coils 1-9, discrete inputs 1-22
 
-    // Valid range: coils 1-9
-    if (count < 1 || count > 9 || start < 1 || start + count > 10) {
-        sendException(0x01, 0x02);
+    if (count < 1 || count > last || start + count > last + 1) {
+        sendException(fc, 0x02);
         return;
     }
 
     const int byteCount = (count + 7) / 8;
     respBuf[0] = slaveId;
-    respBuf[1] = 0x01;
+    respBuf[1] = fc;
     respBuf[2] = static_cast<uint8_t>(byteCount);
-    // Coils are momentary: always 0 (no persistent state)
-    memset(&respBuf[3], 0, byteCount);
-    appendCrc(respBuf, 3 + byteCount);
-    send(respBuf, 3 + byteCount + 2);
-}
+    memset(&respBuf[3], 0, byteCount);   // coils stay 0 (no persistent state)
 
-// FC02 Read Discrete Inputs: input registers 1-22 as bits (wire 0-21).
-void ModbusSlave::handleReadDiscreteInputs(const uint8_t* req, int reqLen)
-{
-    if (reqLen < 6) {
-        sendException(0x02, 0x03);
-        return;
-    }
-
-    const int start = firstNumber(req);
-    const int count = (req[4] << 8) | req[5];
-
-    if (count < 1 || count > 22 || start + count > 23) {
-        sendException(0x02, 0x02);
-        return;
-    }
-
-    const int byteCount = (count + 7) / 8;
-    respBuf[0] = slaveId;
-    respBuf[1] = 0x02;
-    respBuf[2] = static_cast<uint8_t>(byteCount);
-    memset(&respBuf[3], 0, byteCount);
-
-    const GateStatus st = gate.getStatus();
-    for (int i = 0; i < count; i++) {
-        if (readInputRegister(start + i, st) != 0) {
-            respBuf[3 + i / 8] |= static_cast<uint8_t>(1 << (i % 8));
+    if (!coils) {
+        const GateStatus st = gate.getStatus();
+        for (int i = 0; i < count; i++) {
+            if (readInputRegister(start + i, st) != 0) {
+                respBuf[3 + i / 8] |= static_cast<uint8_t>(1 << (i % 8));
+            }
         }
     }
 
@@ -309,12 +288,13 @@ void ModbusSlave::handleReadDiscreteInputs(const uint8_t* req, int reqLen)
     send(respBuf, 3 + byteCount + 2);
 }
 
-// FC03 Read Holding Registers. Modbus allows at most 125 registers per request
-// (250 data bytes), so respBuf (255 bytes) fits any valid request.
-void ModbusSlave::handleReadHoldingRegisters(const uint8_t* req, int reqLen)
+// FC03 Read Holding Registers and FC04 Read Input Registers. Modbus allows at most 125 registers
+// per request (250 data bytes), so respBuf (255 bytes) fits any valid request.
+void ModbusSlave::handleReadRegisters(const uint8_t* req, int reqLen)
 {
+    const uint8_t fc = req[1];
     if (reqLen < 6) {
-        sendException(0x03, 0x03);
+        sendException(fc, 0x03);
         return;
     }
 
@@ -322,53 +302,21 @@ void ModbusSlave::handleReadHoldingRegisters(const uint8_t* req, int reqLen)
     const int count = (req[4] << 8) | req[5];
 
     if (count < 1 || count > 125) {
-        sendException(0x03, 0x03);
+        sendException(fc, 0x03);
         return;
     }
 
     respBuf[0] = slaveId;
-    respBuf[1] = 0x03;
+    respBuf[1] = fc;
     respBuf[2] = static_cast<uint8_t>(count * 2);
 
+    // FC04 reads the gate snapshot once per request; FC03 does not need it
+    const bool input = fc == static_cast<uint8_t>(modbus::FunctionCode::ReadInputRegisters);
+    const GateStatus st = input ? gate.getStatus() : GateStatus();
     for (int i = 0; i < count; i++) {
-        const int val = readHoldingRegister(start + i);
+        const int val = input ? readInputRegister(start + i, st) : readHoldingRegister(start + i);
         if (val < 0) {
-            sendException(0x03, 0x02);   // illegal data address
-            return;
-        }
-        respBuf[3 + i * 2] = static_cast<uint8_t>(val >> 8);
-        respBuf[3 + i * 2 + 1] = static_cast<uint8_t>(val & 0xFF);
-    }
-
-    appendCrc(respBuf, 3 + count * 2);
-    send(respBuf, 3 + count * 2 + 2);
-}
-
-// FC04 Read Input Registers; same limits as FC03.
-void ModbusSlave::handleReadInputRegisters(const uint8_t* req, int reqLen)
-{
-    if (reqLen < 6) {
-        sendException(0x04, 0x03);
-        return;
-    }
-
-    const int start = firstNumber(req);
-    const int count = (req[4] << 8) | req[5];
-
-    if (count < 1 || count > 125) {
-        sendException(0x04, 0x03);
-        return;
-    }
-
-    respBuf[0] = slaveId;
-    respBuf[1] = 0x04;
-    respBuf[2] = static_cast<uint8_t>(count * 2);
-
-    const GateStatus st = gate.getStatus();
-    for (int i = 0; i < count; i++) {
-        const int val = readInputRegister(start + i, st);
-        if (val < 0) {
-            sendException(0x04, 0x02);   // illegal data address
+            sendException(fc, 0x02);   // illegal data address
             return;
         }
         respBuf[3 + i * 2] = static_cast<uint8_t>(val >> 8);
@@ -397,30 +345,21 @@ void ModbusSlave::handleWriteSingleCoil(const uint8_t* req, int reqLen)
     }
 
     if (on) {
+        GateCommand cmd = GateCommand::Open;
+        const char* name = nullptr;   // stays nullptr for the reserved coils 5-8
         switch (static_cast<modbus::Coil>(coil)) {
-        case modbus::Coil::PushOpen:
-            gate.post(GateCommand::Open);
-            ESP_LOGI(TAG, "Coil 1 -> Push Open");
-            break;
-        case modbus::Coil::PushClose:
-            gate.post(GateCommand::Close);
-            ESP_LOGI(TAG, "Coil 2 -> Push Close");
-            break;
-        case modbus::Coil::PushOsc:
-            gate.post(GateCommand::Osc);
-            ESP_LOGI(TAG, "Coil 3 -> Push Open Stop Close");
-            break;
-        case modbus::Coil::Pedestrian:
-            gate.post(GateCommand::Pedestrian);
-            ESP_LOGI(TAG, "Coil 4 -> Pedestrian");
-            break;
-        case modbus::Coil::AutoClose:
-            gate.post(GateCommand::ToggleAutoClose);
-            ESP_LOGI(TAG, "Coil 9 -> Autoclose");
-            break;
-        default:
+        case modbus::Coil::PushOpen: cmd = GateCommand::Open; name = "Push Open"; break;
+        case modbus::Coil::PushClose: cmd = GateCommand::Close; name = "Push Close"; break;
+        case modbus::Coil::PushOsc: cmd = GateCommand::Osc; name = "Push Open Stop Close"; break;
+        case modbus::Coil::Pedestrian: cmd = GateCommand::Pedestrian; name = "Pedestrian"; break;
+        case modbus::Coil::AutoClose: cmd = GateCommand::ToggleAutoClose; name = "Autoclose"; break;
+        default: break;
+        }
+        if (name != nullptr) {
+            gate.post(cmd);
+            ESP_LOGI(TAG, "Coil %d -> %s", coil, name);
+        } else {
             ESP_LOGD(TAG, "Coil %d reserved - ignored", coil);
-            break;
         }
     }
 

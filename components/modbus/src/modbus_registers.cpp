@@ -1,8 +1,6 @@
 #include "modbus/modbus_registers.h"
 
 #include <cinttypes>
-#include <cstdlib>
-#include <cstring>
 
 #include "app_controller/gate_controller.h"
 #include "config/advanced_settings.h"
@@ -16,38 +14,23 @@
 
 static const char* TAG = "modbus";
 
+// APP_VERSION_MAJOR and APP_VERSION_MINOR come from the root CMakeLists.txt (last git tag,
+// also written to the VERSION file).
+
 // The CLI prints bools like C# did.
 static const char* boolText(bool v)
 {
     return v ? "True" : "False";
 }
 
-// kFwVersion is "major.minor", e.g. "0.8": register 102 = major, 103 = minor.
-static uint16_t parseFwMajor()
-{
-    const char* v = modbus::kFwVersion;
-    const char* dot = strchr(v, '.');
-    return (dot != nullptr && dot > v) ? static_cast<uint16_t>(atoi(v)) : 0;
-}
-
-static uint16_t parseFwMinor()
-{
-    const char* v = modbus::kFwVersion;
-    const char* dot = strchr(v, '.');
-    return dot != nullptr ? static_cast<uint16_t>(atoi(dot + 1)) : 0;
-}
-
-// FC04 input register: 1-22 peripherals, 100-126 identification and settings, 200 CLI status.
+// FC04 input register: 1-22 peripherals, 100 test register (inverted), 200 CLI status;
+// the identification and the settings are shared with FC03.
 int ModbusSlave::readInputRegister(int addr, const GateStatus& st)
 {
     using modbus::Register;
-    const auto reg = static_cast<Register>(addr);
-    if (reg >= Register::ReservedFirst && reg <= Register::ReservedLast) {
-        return 0x0000;   // reserved (formerly IMEI)
-    }
 
     // A bool returns as 1 or 0.
-    switch (reg) {
+    switch (static_cast<Register>(addr)) {
     // PCB input LEDs, 1 = LED on. The LED is on when the pin is low, except the safety strip.
     // The inputs read their debounced level; the LED meaning stays the same, so
     // inputs whose level is active-high (limit switches, photocell, torque) read !level.
@@ -80,11 +63,37 @@ int ModbusSlave::readInputRegister(int addr, const GateStatus& st)
     case Register::DirectionReq: return st.actualDirectionOpening;       // GPIO40
     case Register::OnOff: return st.moving;                              // GPIO41
 
-    // Identification
     case Register::TestRegister: return static_cast<uint16_t>(~testRegister & 0xFFFF);
+    case Register::Cli: return static_cast<uint16_t>(cliStatus);   // CLI status
+    default: return readSharedRegister(addr);
+    }
+}
+
+// FC03 holding register: reads back what FC06 writes (100 raw, 200 last CLI code);
+// the identification and the settings are shared with FC04.
+int ModbusSlave::readHoldingRegister(int addr)
+{
+    using modbus::Register;
+    switch (static_cast<Register>(addr)) {
+    case Register::TestRegister: return testRegister;   // raw test register
+    case Register::Cli: return cliCmd;
+    default: return readSharedRegister(addr);
+    }
+}
+
+// Read the same by FC03 and FC04: identification 101-111 and public settings 120-126.
+int ModbusSlave::readSharedRegister(int addr)
+{
+    using modbus::Register;
+    const auto reg = static_cast<Register>(addr);
+    if (reg >= Register::ReservedFirst && reg <= Register::ReservedLast) {
+        return 0x0000;   // reserved (formerly IMEI)
+    }
+
+    switch (reg) {
     case Register::ModbusAddress: return slaveId;
-    case Register::FwMajor: return parseFwMajor();
-    case Register::FwMinor: return parseFwMinor();
+    case Register::FwMajor: return APP_VERSION_MAJOR;
+    case Register::FwMinor: return APP_VERSION_MINOR;
 
     // Public settings, same units as the FC06 write
     case Register::AutoCloseDelay: return static_cast<uint16_t>(pub.getAutoCloseDelay());
@@ -95,39 +104,6 @@ int ModbusSlave::readInputRegister(int addr, const GateStatus& st)
     case Register::StopCount: return static_cast<uint16_t>(adv.getStopCount());
     case Register::GatePassageMeters: return 0x0000;     // not implemented
 
-    // CLI status
-    case Register::Cli: return static_cast<uint16_t>(cliStatus);
-
-    default: return -1;   // not in the mapping: the handler answers exception 02
-    }
-}
-
-// FC03 holding register: reads back what FC06 writes (100 raw, 120-126, 200 last CLI code),
-// plus the identification 101-111.
-int ModbusSlave::readHoldingRegister(int addr)
-{
-    using modbus::Register;
-    const auto reg = static_cast<Register>(addr);
-    if (reg >= Register::ReservedFirst && reg <= Register::ReservedLast) {
-        return 0x0000;   // reserved (formerly IMEI)
-    }
-
-    switch (reg) {
-    case Register::TestRegister: return testRegister;   // raw test register
-    case Register::ModbusAddress: return slaveId;
-    case Register::FwMajor: return parseFwMajor();
-    case Register::FwMinor: return parseFwMinor();
-
-    // Public settings, same values and units as FC04
-    case Register::AutoCloseDelay: return static_cast<uint16_t>(pub.getAutoCloseDelay());
-    case Register::PedestrianDistance: return static_cast<uint16_t>(pub.getPedestrianModeDistance() * 100 + 0.5f);   // m -> cm
-    case Register::PassageLightDelay: return static_cast<uint16_t>(pub.getPassageLightDelay());
-    case Register::BeaconPreWarningTime: return static_cast<uint16_t>(pub.getBeaconPreWarningTime());
-    case Register::AutoRedirectEnabled: return 0x0000;   // not implemented
-    case Register::StopCount: return static_cast<uint16_t>(adv.getStopCount());
-    case Register::GatePassageMeters: return 0x0000;     // not implemented
-
-    case Register::Cli: return cliCmd;
     default: return -1;   // not in the mapping: the handler answers exception 02
     }
 }
@@ -191,7 +167,7 @@ void ModbusSlave::cliExecute(modbus::CliCode code)
         break;
     }
     case modbus::CliCode::Version:
-        ESP_LOGI(TAG, "[CLI] FW:%s Build:%s", modbus::kFwVersion, ConfigStorage::getFirmwareBuildStamp());
+        ESP_LOGI(TAG, "[CLI] FW:%d.%d Build:%s", APP_VERSION_MAJOR, APP_VERSION_MINOR, ConfigStorage::getFirmwareBuildStamp());
         break;
     case modbus::CliCode::Cell:
     case modbus::CliCode::Mqtt:

@@ -14,6 +14,14 @@ stoppen) blijft dezelfde, behalve de punten in deel 7.
 De Modbus-taak slaapt tot de UART meldt dat er een volledig bericht binnen is.
 Ze kijkt niet meer elke paar milliseconden of er iets is.
 
+De firmwareversie komt van de laatste git-tag `vMAJOR.MINOR.PATCH` (bv. `v0.9.0`).
+Bij het bouwen schrijft de `CMakeLists.txt` in de projectmap ze naar het bestand
+`VERSION`: één regel per veld (`MAJOR`, `MINOR`, `PATCH`, `COMMIT` = commits sinds
+de tag, `HASH`). `VERSION` staat niet in git, want het verandert bij elke commit.
+Modbus toont major en minor in register 102 en 103, en CLI-commando 8 toont ze.
+Een nieuwe versie: een tag zetten en opnieuw bouwen. Zonder zo'n tag stopt het
+bouwen met een duidelijke melding.
+
 ## 3. Inputs via interrupts
 
 - Elke input (knoppen, eindeloopschakelaars, fotocel, veiligheidslijst, ...)

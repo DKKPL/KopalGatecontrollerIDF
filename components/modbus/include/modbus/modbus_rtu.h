@@ -66,21 +66,15 @@ private:
     int receiveFrame(uint8_t* buf, int size);
 
     /**
-     * @brief FC01: coils 1-9 always read 0 (was ModbusHandleReadCoils).
+     * @brief FC01: coils 1-9 always read 0; FC02: input registers 1-22 as bits
+     *        (was ModbusHandleReadCoils and ModbusHandleReadDiscreteInputs).
      */
-    void handleReadCoils(const uint8_t* req, int reqLen);
+    void handleReadBits(const uint8_t* req, int reqLen);
     /**
-     * @brief FC02: input registers 1-22 as bits (was ModbusHandleReadDiscreteInputs).
+     * @brief FC03: holding registers; FC04: input registers (LEDs, identification, settings, CLI status)
+     *        (was ModbusHandleReadHoldingRegisters and ModbusHandleReadInputRegisters).
      */
-    void handleReadDiscreteInputs(const uint8_t* req, int reqLen);
-    /**
-     * @brief FC03: read back what FC06 writes, plus identification (was ModbusHandleReadHoldingRegisters).
-     */
-    void handleReadHoldingRegisters(const uint8_t* req, int reqLen);
-    /**
-     * @brief FC04: LEDs, identification, settings, CLI status (was ModbusHandleReadInputRegisters).
-     */
-    void handleReadInputRegisters(const uint8_t* req, int reqLen);
+    void handleReadRegisters(const uint8_t* req, int reqLen);
     /**
      * @brief FC05: coils 1-4 and 9 press a button on the gate (was ModbusHandleWriteSingleCoil).
      */
@@ -101,6 +95,11 @@ private:
      * @return 0-65535, or -1 when the register is not in the mapping
      */
     int readHoldingRegister(int addr);
+    /**
+     * @brief Value of a register that FC03 and FC04 read the same: identification 101-111, settings 120-126.
+     * @return 0-65535, or -1 when the register is not one of them
+     */
+    int readSharedRegister(int addr);
 
     /**
      * @brief Run the CLI command queued through register 200, if any (was ProcessModbusCli).
