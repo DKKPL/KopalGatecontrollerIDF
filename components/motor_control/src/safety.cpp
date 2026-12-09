@@ -117,7 +117,7 @@ Direction SafetyActions::determineBacktrackDirection(Interrupted interrupted, bo
 
     // Prefer the feedback pin (authoritative) if it is in use.
     if (io.hasFeedbackDirection()) {
-        const bool feedbackOpen = io.isHigh(Input::FeedbackDirection);   // High = OpenDirection
+        const bool feedbackOpen = io.getFeedbackDirectionHigh();   // High = OpenDirection
         return feedbackOpen ? Direction::Close : Direction::Open;
     }
 

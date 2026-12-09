@@ -214,3 +214,12 @@ Het gedrag van de poort verandert niet.
   wordt toch al doorgestuurd naar de portaalpagina, en alle adressen uit de
   lijst vallen daaronder. De lijst staat nu als uitleg in een commentaar.
   Gedrag 1:1. Bouwt. Nog **niet** getest op het board.
+- **Inputs in één tabel** (2026-12-09): elke input stond op drie plaatsen in
+  `hal_io.cpp` (welke pin, of de pull-up aan staat, en hoe ze reageert). Nu is
+  het één regel per input in de tabel. De lijst `Input` is weg: de twee pinnen
+  die andere delen rechtstreeks lezen hebben elk een eigen functie
+  (`getFeedbackDirectionHigh()` en `getWifiSwitchHigh()`). Op de pc vergeleken met de oude code: elke pin krijgt
+  dezelfde instelling, pull-up, interrupt, wachttijd, toestand en event.
+  Alleen de volgorde bij het opstarten verschuift een beetje (drie inputs
+  worden vóór de outputs geopend in plaats van erna). Gedrag 1:1. Bouwt. Nog
+  **niet** getest op het board; dit raakt de pinnen, dus best wel testen.

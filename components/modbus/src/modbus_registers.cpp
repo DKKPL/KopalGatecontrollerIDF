@@ -56,7 +56,7 @@ int ModbusSlave::readInputRegister(int addr, const GateStatus& st)
     // PCB motor LEDs. Pulses (GPIO36), torque PWM (GPIO42) and speed PWM (GPIO38)
     // have no pin to read and stay 0.
     case Register::Pulses: return 0x0000;
-    case Register::Direction: return io.hasFeedbackDirection() && io.isHigh(Input::FeedbackDirection);  // GPIO37
+    case Register::Direction: return io.hasFeedbackDirection() && io.getFeedbackDirectionHigh();  // GPIO37
     case Register::TorqueLimit: return !events.getLevel(Level::TorqueLimit);   // GPIO34, LED on when low
     case Register::Torque: return 0x0000;
     case Register::Speed: return 0x0000;
