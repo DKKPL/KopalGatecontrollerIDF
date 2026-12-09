@@ -186,3 +186,16 @@ Het gedrag van de poort verandert niet.
   meteen bij het opstarten in plaats van na de IdleLockTimeout (standaard
   20 s). Bij een solenoïde verandert niets (laag = vergrendeld). Bouwt. Nog
   **niet** getest op het board (niet aangesloten).
+
+# Vereenvoudigingen in de rest van de firmware
+
+Stap per stap, gekozen uit de volledige analyse van 2026-12-09.
+Het gedrag van de poort verandert niet.
+
+- **Fabrieksinstellingen als tabel** (2026-12-09): de vier functies met de
+  standaardwaarden per poortmodel (Terminus, Pretorian, Aluette, TaurusT2EVA)
+  zetten elk dezelfde 22 instellingen. Nu is het één tabel in
+  `factory_defaults.cpp`: één regel per instelling, één kolom per model. Zo zie
+  je ook meteen waar de modellen verschillen. Dezelfde waarden en dezelfde
+  logtekst; op de pc vergeleken met de oude code, voor elk model: alles gelijk.
+  Bouwt. Nog **niet** getest op het board.

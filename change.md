@@ -158,6 +158,8 @@ Nog wel wachtlussen: teach en het zoeken van de positie na opstarten, en
 2. `gate_controller.cpp` opruimen: openen en sluiten (en hun stop- en
    veiligheidstoestanden) hebben bijna dezelfde code. Samenvoegen met één
    `opening`-bool, zonder gedragswijziging. Bezig: zie `duplicates.md`.
+   De rest van de firmware wordt op dezelfde manier vereenvoudigd, ook zonder
+   gedragswijziging (ook in `duplicates.md`).
 3. Bewust nog **niet** gedaan:
    - Teach en het zoeken van de positie blijven wachtlussen. Ze lopen alleen bij
      het opstarten, als er nog niets anders te doen is.
