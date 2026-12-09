@@ -92,7 +92,7 @@ int Motion::readEncoder(bool updateRpm, bool updatePosition)
     const int64_t now = nowMs();
     if (updateRpm) {
         const int64_t dtMs = now - lastReadMs;
-        if (dtMs > 0) {
+        if (dtMs > 0 && adv.getEncPpr() > 0.0f) {   // EncPpr 0 (an old saved value) would give infinity
             const float rotationsPerMs = static_cast<float>(actualCount) / adv.getEncPpr() / static_cast<float>(dtMs);
             rpm = std::fabs(rotationsPerMs * 60.0f * 1000.0f);
         }

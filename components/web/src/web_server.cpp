@@ -185,6 +185,10 @@ esp_err_t WebServer::handleGet(httpd_req_t* req, const std::string& urlPath)
 
 esp_err_t WebServer::handlePost(httpd_req_t* req, const std::string& urlPath)
 {
+    // Only the two settings forms take a POST.
+    if (urlPath != "/" && urlPath != "/advanced") {
+        return sendEmpty(req, HTTPD_404);
+    }
     if (urlPath == "/advanced" && !isAuthenticated(req)) {
         return sendUnauthorizedResponse(req);
     }
