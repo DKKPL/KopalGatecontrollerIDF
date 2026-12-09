@@ -163,7 +163,7 @@ void GateController::normalOperation()
         // Inputs: button levels; presses stay set as events until a state clears them
         commands.update();
         applySettingsIfAsked();   // was PollRemoteCommands(); ProcessModbusCli/DrainMbLog -> Modbus task
-        events.clearMask(kWakeOnly);   // these only wake the gate; it reads their level
+        events.clearMask(kWakeOnly);   // these only wake the gate; but are not handles really
 
         isLsoActivated();
         isLscActivated();
@@ -171,22 +171,6 @@ void GateController::normalOperation()
         safety.pollSafetyEdge();
         if (!waitingForSafeties) {   // not during a safety wait (the old wait loop did not do it either)
             safetyActions.handleSafetyEdgeIfNeeded(adv.getBtAftSe(), interruptedMovement(), motion.getOpening());
-        }
-
-        updateLockAndLight();
-
-        // While auto-close is on and SF_C is triggered, the lock and light wait; they count again from when it clears.
-        // Not during a safety wait: there the lock and light wait until the safeties are clear (as before).
-        if (!waitingForSafeties) {
-            const bool moving = motion.getMoving();
-            const bool holdIdle = commands.autoClose && !safety.closeOk() && !moving;
-            if (holdIdle) {
-                lockTimer.stop();
-                lightTimer.stop();
-            } else if (idleHeld && !moving) {
-                startIdleTimers();
-            }
-            idleHeld = holdIdle;
         }
 
         updateAutoCloseTimer();
@@ -268,6 +252,7 @@ void GateController::exitState(MainLoopStep state)
     case MainLoopStep::ClosingNormalStop:
     case MainLoopStep::OpeningNormalStop:
         untilStandstillTimer.stop();
+        idleHeld = false;   // the next stop starts the lock and light timers itself
         break;
     case MainLoopStep::SafetyCloseAfterClosing:
     case MainLoopStep::SafetyOpenAfterOpening:
@@ -456,11 +441,20 @@ bool GateController::untilStandstillAction()
     return false;
 }
 
-// Motor stands still: lock and light now, save the stop counter once.
+// Motor stands still: lock and light, hold their timers while SF_C blocks auto-close, save the stop counter once.
 void GateController::standstillAction()
 {
-    // Lock and light now (the call at the top of the pass came while the motor still ran out)
     updateLockAndLight();
+
+    // While auto-close is on and SF_C is triggered, the lock and light wait; they count again from when it clears.
+    const bool holdIdle = commands.autoClose && !safety.closeOk();
+    if (holdIdle) {
+        lockTimer.stop();
+        lightTimer.stop();
+    } else if (idleHeld) {
+        startIdleTimers();
+    }
+    idleHeld = holdIdle;
 
     // Save the stop counter if it changed
     if (!stopCountSaved) {

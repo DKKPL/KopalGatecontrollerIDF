@@ -223,3 +223,17 @@ Het gedrag van de poort verandert niet.
   Alleen de volgorde bij het opstarten verschuift een beetje (drie inputs
   worden vóór de outputs geopend in plaats van erna). Gedrag 1:1. Bouwt. Nog
   **niet** getest op het board; dit raakt de pinnen, dus best wel testen.
+- **Slot en licht enkel bij stilstand** (2026-12-09): de idle-wacht (bij
+  auto-close en SF_C geblokkeerd wachten de slot- en lichttimers) en de
+  oproep `updateLockAndLight()` staan niet meer bovenaan de hoofdlus maar in
+  `standstillAction()`, die beide normale stops (`ClosingNormalStop`,
+  `OpeningNormalStop`) na het uitlopen van de motor doen. In alle andere
+  stappen deden ze niets (motor draait, veiligheidswacht of voorwaarschuwing).
+  De controles `!waitingForSafeties` en `getMoving()` vallen weg (o7 dus ook);
+  `exitState()` zet `idleHeld` terug op `false` bij het verlaten van een
+  normale stop. Een Timer-event wekt de poort nog altijd, dus slot en licht
+  gaan op hetzelfde moment. Heel kleine **gedragsverandering**: de idle-wacht
+  begint pas als de motor stilstaat; wordt de fotocel tijdens het uitlopen
+  (meestal < 1 s) onderbroken en weer vrij, dan tellen de timers verder vanaf
+  de stop in plaats van opnieuw vanaf het vrijkomen. Niet zichtbaar. Bouwt.
+  Nog **niet** getest op het board (niet aangesloten).

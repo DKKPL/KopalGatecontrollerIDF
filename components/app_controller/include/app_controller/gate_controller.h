@@ -169,7 +169,8 @@ private:
      */
     bool untilStandstillAction();
     /**
-     * @brief Motor stands still after a stop: lock and light now, save the stop counter once.
+     * @brief Motor stands still after a stop: lock and light, hold their timers while SF_C blocks auto-close.
+     *        Also saves the stop counter once.
      */
     void standstillAction();
     /**
