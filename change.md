@@ -164,24 +164,8 @@ Nog wel wachtlussen: teach en het zoeken van de positie na opstarten, en
 - Maximale looptijd.
 - De trace-pagina toont de beweging.
 
-## 9. Open punten
-
-- **Koppelzone bij dicht**: de 1,5 s volle kracht bij het starten in de zone komt
-  alleen als de vorige beweging geen sluiting was. Sluiten → stop → sluiten krijgt
-  die extra kracht niet. Mogelijk blijft de poort staan of geeft ze een
-  koppelalarm. Bestaand gedrag, na te kijken op de poort.
-- **Pulsen tijdens het uitlopen** na een stop worden niet bij de positie geteld.
-  Bestaand gedrag, na te kijken of dat zo hoort.
-
 ## 10. Volgende stappen
-
-1. **Testen op een echte poort** (deel 8).
-2. `gate_controller.cpp` opruimen: openen en sluiten (en hun stop- en
-   veiligheidstoestanden) hebben bijna dezelfde code. Samenvoegen met één
-   `opening`-bool, zonder gedragswijziging. Bezig: zie `duplicates.md`.
-   De rest van de firmware wordt op dezelfde manier vereenvoudigd, ook zonder
-   gedragswijziging (ook in `duplicates.md`).
-3. Bewust nog **niet** gedaan:
+Bewust nog **niet** gedaan:
    - Teach en het zoeken van de positie blijven wachtlussen. Ze lopen alleen bij
      het opstarten, als er nog niets anders te doen is.
    - `SafetyActions` (terugrijden, koppelalarm resetten) blijft wachten: kort, en
