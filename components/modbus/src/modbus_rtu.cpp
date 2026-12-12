@@ -132,7 +132,7 @@ void ModbusSlave::start()
     active = true;
 
     ESP_LOGI(TAG, "Port open - slave %d  %d 8N1", slaveId.load(), kBaud);
-    ESP_LOGI(TAG, "Peripherals FC04 1-22, Coils FC01/FC05 1-9");
+    ESP_LOGI(TAG, "Peripherals FC04 1-22, Coils FC01/FC05/FC15 1-9");
     ESP_LOGI(TAG, "Identification FC04 100-111, CLI FC06 200");
 
     if (xTaskCreate(&ModbusSlave::taskEntry, "modbus", kTaskStack, this, kTaskPriority, &task) != pdPASS) {
@@ -179,6 +179,7 @@ void ModbusSlave::run()
         case modbus::FunctionCode::ReadInputRegisters: handleReadRegisters(rxBuf, rxLen); break;
         case modbus::FunctionCode::WriteSingleCoil: handleWriteSingleCoil(rxBuf, rxLen); break;
         case modbus::FunctionCode::WriteSingleRegister: handleWriteSingleRegister(rxBuf, rxLen); break;
+        case modbus::FunctionCode::WriteMultipleCoils: handleWriteMultipleCoils(rxBuf, rxLen); break;
         default:
             sendException(fc, 0x01);
             ESP_LOGW(TAG, "Unsupported FC: 0x%02X", fc);
@@ -345,26 +346,69 @@ void ModbusSlave::handleWriteSingleCoil(const uint8_t* req, int reqLen)
     }
 
     if (on) {
-        GateCommand cmd = GateCommand::Open;
-        const char* name = nullptr;   // stays nullptr for the reserved coils 5-8
-        switch (static_cast<modbus::Coil>(coil)) {
-        case modbus::Coil::PushOpen: cmd = GateCommand::Open; name = "Push Open"; break;
-        case modbus::Coil::PushClose: cmd = GateCommand::Close; name = "Push Close"; break;
-        case modbus::Coil::PushOsc: cmd = GateCommand::Osc; name = "Push Open Stop Close"; break;
-        case modbus::Coil::Pedestrian: cmd = GateCommand::Pedestrian; name = "Pedestrian"; break;
-        case modbus::Coil::AutoClose: cmd = GateCommand::ToggleAutoClose; name = "Autoclose"; break;
-        default: break;
-        }
-        if (name != nullptr) {
-            gate.post(cmd);
-            ESP_LOGI(TAG, "Coil %d -> %s", coil, name);
-        } else {
-            ESP_LOGD(TAG, "Coil %d reserved - ignored", coil);
-        }
+        pressCoil(coil);
     }
 
     // Echo request as response (Modbus FC05 standard)
     send(req, reqLen);
+}
+
+// FC15 Write Multiple Coils (the Crouzet em4 "RS485 client outputs (bit)" block): every bit 1
+// presses that button, bits 0 do nothing. Coils 1-9 only.
+void ModbusSlave::handleWriteMultipleCoils(const uint8_t* req, int reqLen)
+{
+    const uint8_t fc = static_cast<uint8_t>(modbus::FunctionCode::WriteMultipleCoils);
+    if (reqLen < 9) {
+        sendException(fc, 0x03);
+        return;
+    }
+
+    const int start = firstNumber(req);
+    const int count = (req[4] << 8) | req[5];
+    const int byteCount = req[6];
+    const int last = static_cast<int>(modbus::Coil::AutoClose);
+
+    // Byte count must match the coil count and the bytes must all be in the frame (+ 2 CRC)
+    if (count < 1 || byteCount != (count + 7) / 8 || reqLen < 7 + byteCount + 2) {
+        sendException(fc, 0x03);
+        return;
+    }
+    if (start < static_cast<int>(modbus::Coil::PushOpen) || start + count > last + 1) {
+        sendException(fc, 0x02);
+        return;
+    }
+
+    for (int i = 0; i < count; i++) {
+        if ((req[7 + i / 8] & (1 << (i % 8))) != 0) {
+            pressCoil(start + i);
+        }
+    }
+
+    // Response: address, FC, start and count (Modbus FC15 standard)
+    memcpy(respBuf, req, 6);
+    respBuf[0] = slaveId;
+    appendCrc(respBuf, 6);
+    send(respBuf, 8);
+}
+
+void ModbusSlave::pressCoil(int coil)
+{
+    GateCommand cmd = GateCommand::Open;
+    const char* name = nullptr;   // stays nullptr for the reserved coils 5-8
+    switch (static_cast<modbus::Coil>(coil)) {
+    case modbus::Coil::PushOpen: cmd = GateCommand::Open; name = "Push Open"; break;
+    case modbus::Coil::PushClose: cmd = GateCommand::Close; name = "Push Close"; break;
+    case modbus::Coil::PushOsc: cmd = GateCommand::Osc; name = "Push Open Stop Close"; break;
+    case modbus::Coil::Pedestrian: cmd = GateCommand::Pedestrian; name = "Pedestrian"; break;
+    case modbus::Coil::AutoClose: cmd = GateCommand::ToggleAutoClose; name = "Autoclose"; break;
+    default: break;
+    }
+    if (name != nullptr) {
+        gate.post(cmd);
+        ESP_LOGI(TAG, "Coil %d -> %s", coil, name);
+    } else {
+        ESP_LOGD(TAG, "Coil %d reserved - ignored", coil);
+    }
 }
 
 
@@ -492,6 +536,9 @@ void ModbusSlave::logFrame(const uint8_t* buf, int len)
         ESP_LOGD(TAG, "[MB RX] FC06 addr=%d val=0x%04X %s", addr, param, detail);
         break;
     }
+    case modbus::FunctionCode::WriteMultipleCoils:
+        ESP_LOGD(TAG, "[MB RX] FC15 Coils        addr=%d cnt=%d", addr, param);
+        break;
     default:
         ESP_LOGD(TAG, "[MB RX] FC%02X UNKNOWN addr=%d param=%d", fc, addr, param);
         break;

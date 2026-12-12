@@ -80,6 +80,14 @@ private:
      */
     void handleWriteSingleCoil(const uint8_t* req, int reqLen);
     /**
+     * @brief FC15: like FC05 for several coils; every bit 1 presses that button.
+     */
+    void handleWriteMultipleCoils(const uint8_t* req, int reqLen);
+    /**
+     * @brief Press the button of one coil (1-4, 9); reserved coils 5-8 are ignored.
+     */
+    void pressCoil(int coil);
+    /**
      * @brief FC06: test register, public settings, CLI command (was ModbusHandleWriteSingleRegister).
      */
     void handleWriteSingleRegister(const uint8_t* req, int reqLen);

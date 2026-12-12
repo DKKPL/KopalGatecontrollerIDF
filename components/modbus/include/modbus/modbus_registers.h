@@ -10,6 +10,7 @@
 // (1-based), and the request carries number - 1 (register 1 = wire address 0).
 //
 // FC05 writes 0xFF00 = momentary button press, 0x0000 does nothing; FC01 always reads 0.
+// FC15 does the same for several coils: every bit 1 is a button press.
 // FC02 reads input registers 1-22 as bits.
 // FC03 reads back what FC06 writes (official holding registers): 100 raw, 120-126, and 200
 // as the last CLI code; 101-111 read like FC04.
@@ -42,6 +43,7 @@ enum class FunctionCode : uint8_t {
     ReadInputRegisters = 0x04,    ///< FC04
     WriteSingleCoil = 0x05,       ///< FC05, 0xFF00 = button press
     WriteSingleRegister = 0x06,   ///< FC06
+    WriteMultipleCoils = 0x0F,    ///< FC15, every bit 1 = button press (Crouzet em4)
 };
 
 /**
@@ -93,7 +95,7 @@ enum class Register : uint16_t {
 };
 
 /**
- * @brief Coils for FC05 (wire address N = coil N + 1); 5-8 are reserved.
+ * @brief Coils for FC05 and FC15 (wire address N = coil N + 1); 5-8 are reserved.
  */
 enum class Coil : uint16_t {
     PushOpen = 1,        ///< press Open
