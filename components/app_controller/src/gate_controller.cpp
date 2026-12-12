@@ -672,6 +672,11 @@ void GateController::runSafetyStop(bool opening)
         if (!opening && atPedestrianPosition && events.getLevel(Level::PedestrianHeld)) {
             pedestrianMode = true;
         }
+        // Pedestrian mode only when the pedestrian position lies ahead in the reverse direction;
+        // e.g. auto-close down to it from above: the reverse opens fully instead of stopping at once
+        if (pedestrianMode && checkPedestrianDirection() != (opening ? 1 : -1)) {
+            pedestrianMode = false;
+        }
         goTo(getMoveStep(!opening), "Safety: reverse");
         return;
     }
