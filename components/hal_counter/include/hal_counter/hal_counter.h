@@ -23,7 +23,7 @@ public:
     bool isStarted() const;
 
     /**
-     * @brief The pulses since the last call; sets the count back to 0 (was pulseCounter.Reset().Count).
+     * @brief The pulses since the last call (was pulseCounter.Reset().Count); no pulse is lost in between.
      */
     int32_t takeCount();
 
@@ -36,6 +36,7 @@ private:
     pcnt_unit_t* unit = nullptr;       ///< PCNT unit, nullptr when not started
     pcnt_chan_t* channelA = nullptr;   ///< counts the edges of Hall A
     pcnt_chan_t* channelB = nullptr;   ///< counts the edges of Hall B (quadrature only)
+    int32_t lastTotal = 0;             ///< running total at the last takeCount()
 };
 
 #endif // HAL_COUNTER_H

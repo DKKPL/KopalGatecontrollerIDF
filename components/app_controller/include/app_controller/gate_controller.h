@@ -6,17 +6,16 @@
 #include <mutex>
 
 #include "freertos/FreeRTOS.h"
-#include "freertos/queue.h"
 #include "freertos/task.h"
 
-#include "app_controller/auto_close_timer.h"
 #include "app_controller/gate_commands.h"
 #include "app_controller/gate_outputs.h"
 #include "app_controller/gate_types.h"
 #include "app_controller/teach.h"
+#include "motor_control/motion.h"
 #include "motor_control/move_trace.h"
-#include "motor_control/ramp_generator.h"
 #include "motor_control/safety.h"
+#include "signals/signals.h"
 
 class Io;
 class Motor;
@@ -36,7 +35,7 @@ public:
     /**
      * @brief Hardware and settings are created in main.cpp and must outlive the controller.
      */
-    GateController(Io& io, Motor& motor, Counter& counter,
+    GateController(Io& io, Events& events, Motor& motor, Counter& counter,
                    const PublicSettings& pub, AdvancedSettings& adv,
                    TeachSettings& teach, ConfigStorage& store);
 
@@ -45,8 +44,8 @@ public:
      */
     void start();
     /**
-     * @brief Ask the gate to do something (open, close, ...). Safe to call from any task.
-     * @return false when the command queue is full.
+     * @brief Ask the gate to do something (open, close, ...): sets the matching event. Safe from any task.
+     * @return always true (kept for the callers)
      */
     bool post(GateCommand cmd);
     /**
@@ -71,7 +70,15 @@ private:
 
     static constexpr int kTaskStack = 8192;
     static constexpr UBaseType_t kTaskPriority = 10;
-    static constexpr int kQueueLength = 16;
+
+    /**
+     * @brief Where startMotor() is in starting the motor; each waiting step ends with startTimer.
+     */
+    enum class StartStep : uint8_t {
+        Idle,         ///< no start busy
+        PreWarning,   ///< unlocked, beacon on: waiting the pre-warning time
+        UnlockMove,   ///< driving briefly toward close to free the solenoid lock
+    };
 
     /**
      * @brief FreeRTOS entry point; calls run() on the controller passed as arg.
@@ -83,71 +90,107 @@ private:
      */
     void run();
     /**
-     * @brief The 10 ms loop: read inputs, handle safeties, run the current state
-     *        (was State_NormalOperation).
+     * @brief The main loop: read inputs, handle safeties, run the current state (was State_NormalOperation).
+     *        Sleeps until an event; while the motor runs, Event::Tick wakes it every 10 ms.
      */
     void normalOperation();
 
     /**
-     * @brief Closing: watch safeties and stop/limit, keep the motor running (was State_Closing).
+     * @brief Go to another state: exit the old one, enter the new one; reason is only for the log
+     *        (was SetMainLoopStep). The new state runs right away, without waiting for an event.
      */
-    void stateClosing();
+    void goTo(MainLoopStep next, const char* reason);
+    /**
+     * @brief Do the enter work of state (stop the motor, start the run-out timer, reset the wait).
+     */
+    void enterState(MainLoopStep state);
+    /**
+     * @brief Call the run function of the current state (once per pass of the loop).
+     */
+    void runState();
+    /**
+     * @brief Do the exit work of state (stop the run-out timer, end the safety wait).
+     */
+    void exitState(MainLoopStep state);
+
+    // Closing / Opening
+    /**
+     * @brief Opening or Closing: check safeties, stop presses and limits, then drive.
+     */
+    void runMoving(bool opening);
+
+    // ClosingNormalStop
     /**
      * @brief Stopped after closing: finish the stop, then wait for the next command or auto-close
      *        (was State_Closing_normal_stop).
      */
-    void stateClosingNormalStop();
-    /**
-     * @brief Opening: watch safeties and stop/limit, keep the motor running (was State_Opening).
-     */
-    void stateOpening();
+    void runClosingNormalStop();
+
+    // OpeningNormalStop
     /**
      * @brief Stopped after opening: finish the stop, then wait for the next command or auto-close
      *        (was State_Opening_normal_stop).
      */
-    void stateOpeningNormalStop();
+    void runOpeningNormalStop();
+
+    // SafetyCloseAfterClosing / SafetyOpenAfterOpening
     /**
-     * @brief Photocell or torque limit tripped while closing: back off or wait, as configured
-     *        (was State_Safety_Close_Aft_Closing).
+     * @brief Photocell or torque limit tripped (SafetyCloseAfterClosing or SafetyOpenAfterOpening):
+     *        retry a torque alarm, then reverse or wait as set.
      */
-    void stateSafetyCloseAfterClosing();
+    void runSafetyStop(bool opening);
+
+    // SafetyOpenCloseAfterClosing / SafetyOpenCloseAfterOpening
     /**
-     * @brief Torque limit tripped while opening: back off or wait, as configured
-     *        (was State_Safety_Open_Aft_Opening).
+     * @brief Safety edge pressed (both SafetyOpenClose states): wait until all safeties are clear;
+     *        then a new press decides, else the settings.
      */
-    void stateSafetyOpenAfterOpening();
-    /**
-     * @brief Safety edge pressed while closing: stop, wait until clear, then continue as configured
-     *        (was State_Safety_Open_Close_Aft_Closing).
-     */
-    void stateSafetyOpenCloseAfterClosing();
-    /**
-     * @brief Safety edge pressed while opening: stop, wait until clear, then continue as configured
-     *        (was State_Safety_Open_Close_Aft_Opening).
-     */
-    void stateSafetyOpenCloseAfterOpening();
-    /**
-     * @brief Go to another state; reason is only for the log (was SetMainLoopStep).
-     */
-    void setMainLoopStep(MainLoopStep newStep, const char* reason);
+    void runSafetyEdgeStop(bool opening);
+
     /**
      * @brief Which movement the current safety state interrupted (for the back-off direction).
      */
     Interrupted interruptedMovement() const;
+    /**
+     * @brief The moving state for this direction (Opening or Closing).
+     */
+    MainLoopStep getMoveStep(bool opening) const;
+    /**
+     * @brief The stop state for this direction (OpeningNormalStop or ClosingNormalStop).
+     */
+    MainLoopStep getStopStep(bool opening) const;
+    /**
+     * @brief Fully open/closed: at the limit the motor goes off; short of it, push on with extra force.
+     * @return true while pushing
+     */
+    bool pushToLimit(bool opening);
+    /**
+     * @brief True while the motor still runs out after a stop (checked every 10 ms).
+     */
+    bool untilStandstillAction();
+    /**
+     * @brief Motor stands still after a stop: lock and light, hold their timers while SF_C blocks auto-close.
+     *        Also saves the stop counter once.
+     */
+    void standstillAction();
+    /**
+     * @brief Auto-close is on, its timer ran out and nothing blocks it.
+     */
+    bool autoCloseDue() const;
+    /**
+     * @brief Button presses while stopped (priority: Open, Close, OSC, Pedestrian). OSC goes the other way.
+     */
+    void handleStopPresses(bool opening);
 
     /**
      * @brief Unlock if needed, switch the light on and start the motor in direction (was StartMotor).
+     *        Does not block: call it on every pass; it goes on after the pre-warning and the unlock move.
      */
     void startMotor(Direction direction);
     /**
      * @brief Stop the motor; forceStop also flips the direction output (was StopMotor).
      */
     void stopMotor(bool forceStop = false);
-    /**
-     * @brief Pick speed and torque for the current state and position: ramp up, slow down near
-     *        the end, extra torque zone near closed (was SetMotorSpeed).
-     */
-    void setMotorSpeed();
     /**
      * @brief Restart the state machine when a movement takes longer than the max run time (was CheckOpsLimitReached).
      */
@@ -180,13 +223,18 @@ private:
      */
     bool checkPedestrianZone() const;
     /**
-     * @brief True when the gate is at the pedestrian opening (within the margin).
-     */
-    bool isInPedestrianArea() const;
-    /**
      * @brief Switch pedestrian mode on while the button is held, off at the pedestrian opening.
      */
     void updatePedestrianMode();
+    /**
+     * @brief Pedestrian press: go to the pedestrian position, or close fully when already there.
+     */
+    void moveToPedestrianPosition();
+    /**
+     * @brief Opening or Closing in pedestrian mode and the pedestrian position is reached: stop there.
+     * @return true when it stopped (the state changed)
+     */
+    bool stopAtPedestrianPosition();
 
     /**
      * @brief Read all safety inputs and clear a torque alarm if one is on (was PollSafetyInputs).
@@ -199,28 +247,42 @@ private:
      */
     bool ensureSafetyAndResume(Direction direction);
     /**
-     * @brief Wait until all safeties are clear, remembering button presses meanwhile
-     *        (was WaitForAllSafetiesOkAndLatchInputs).
+     * @brief Start the safety wait: set waitingForSafeties and drop presses made before it.
      */
-    void waitForAllSafetiesOkAndLatchInputs();
+    void startSafetyWait();
     /**
-     * @brief Read the buttons and remote commands and remember any press (was PollAndLatchInputCommands).
+     * @brief Wait for all safeties without blocking: the first call starts the wait (only presses after
+     *        it count), every call checks again.
+     * @return true once all safeties are clear
      */
-    void pollAndLatchInputCommands();
+    bool allSafetiesOkAgain();
     /**
-     * @brief Handle all commands that other tasks sent with post() (was PollRemoteCommands).
+     * @brief Re-apply the motor-disable setting when the web page saved the settings (was PollRemoteCommands).
      */
-    void drainCommands();
+    void applySettingsIfAsked();
+    /**
+     * @brief Stop or start the auto-close delay from the switch, the safeties and the held buttons.
+     */
     void updateAutoCloseTimer();
+    /**
+     * @brief Start the lock and passage-light timers again (the motor stopped, or the photocell held auto-close).
+     */
+    void startIdleTimers();
 
     /**
-     * @brief Lock the gate once it has been still long enough, or right away when fully closed.
+     * @brief True while the lock and light must keep their state: the motor runs out, a safety wait
+     *        runs, or a start is busy.
      */
-    void engageLockAfterMotorStop();
+    bool holdLockAndLight() const;
     /**
-     * @brief Switch the passage light off once its delay has passed, or right away when fully closed.
+     * @brief Before a start: light on, and release the lock when it is locked (the beacon goes on with it).
+     * @return true when it just released the lock (the start then does the pre-warning)
      */
-    void passageLightOffAfterMotorStop();
+    bool lightOnAndUnlock();
+    /**
+     * @brief After a stop: lock once still long enough, light off after its delay (both right away when fully closed).
+     */
+    void updateLockAndLight();
 
     /**
      * @brief Copy the current state into the snapshot that getStatus() returns.
@@ -229,8 +291,8 @@ private:
 
     // Hardware and settings, owned by main.cpp
     Io& io;
+    Events& events;   ///< input levels and events (set by Io and post())
     Motor& motor;
-    Counter& counter;
     const PublicSettings& pub;
     AdvancedSettings& adv;
     TeachSettings& teach;
@@ -241,8 +303,7 @@ private:
     SafetyActions safetyActions;
     GateCommands commands;
     GateOutputs outputs;
-    SpeedRamp ramp;
-    MoveTrace trace;
+    Motion motion;           ///< position, speed zones, ramp and trace of the motor
     TeachSequence teachSeq;
 
     // Limit switches
@@ -255,36 +316,32 @@ private:
     bool pedestrianMode = false;
     bool atPedestrianPosition = false;
 
-    // Motor and position
-    bool moving = false;
-    int64_t position = 0;                     ///< pulses, 0 = closed
-    float rpm = 0.0f;
-    int64_t lastUpdateMs = 0;
-    bool actualDirectionOpening = false;
-    MainLoopStep lastMotorSpeedStep = MainLoopStep::Teach;
-    int64_t safetyZoneStartMs = -1;           ///< -1 = not running
-    bool loggedLowSpeedClosing = false;
-    bool loggedLowSpeedOpening = false;
-
     // State machine
     MainLoopStep step = MainLoopStep::Teach;
+    bool stepChanged = false;         ///< goTo() changed the state during this pass: run again right away
     bool completeOpen = false;
     bool completeClose = false;
     bool stopCountSaved = true;
     bool justClosed = false;
     int torqueRetryCounter = 0;
+    StartStep startStep = StartStep::Idle;  ///< where startMotor() is in starting the motor
+    bool waitingForSafeties = false;  ///< a safety state started waiting until all safeties are clear
     bool closeAfterTeach = false;
     bool restartRequested = false;
     bool skipHomingOnNextEntry = false;
+    bool idleHeld = false;            ///< lock and light timers held by SF_C with auto-close on
+    int64_t lastProgressLogMs = 0;    ///< runMoving(): last debug progress log
 
-    // Timing (ms since boot)
-    int64_t lastStartMs = 0;
-    int64_t lastStopMs = 0;
-    AutoCloseTimer autoCloseTimer;
-    int64_t simOpenClosedSinceMs = -1;        ///< -1 = not set
+    // Timers: each sets Event::Timer when it runs out
+    EventTimer lockTimer;            ///< idle time after a stop before the lock engages (and the beacon pre-warns)
+    EventTimer lightTimer;           ///< passage light delay after a stop
+    EventTimer maxRunTimer;          ///< longest time one movement may run
+    EventTimer simOpenTimer;         ///< duration test: delay before the simulated open
+    EventTimer autoCloseTimer;       ///< auto-close delay; counts while auto-close is on and nothing blocks it
+    EventTimer untilStandstillTimer; ///< sets Event::Tick every 10 ms in a NormalStop state until the motor stands still
+    EventTimer startTimer;           ///< startMotor(): pre-warning time, then the unlock move time
 
     // Task plumbing
-    QueueHandle_t commandQueue = nullptr;
     TaskHandle_t task = nullptr;
     mutable std::mutex statusMu;
     GateStatus status;

@@ -5,6 +5,6 @@ idf_component_register(
          "src/gate_outputs.cpp"
          "src/teach.cpp"
     INCLUDE_DIRS "include"
-    REQUIRES motor_control
+    REQUIRES motor_control signals
     PRIV_REQUIRES config hal_io hal_motor hal_counter
 )

@@ -4,6 +4,7 @@
 #include "config/config_storage.h"
 #include "config/teach_settings.h"
 #include "esp_log.h"
+#include "signals/signals.h"
 #include "hal_io/hal_io.h"
 #include "hal_motor/hal_motor.h"
 #include "motor_control/time_util.h"
@@ -39,9 +40,7 @@ void TeachSequence::run()
     int64_t lastPrintOpenMs = 0;
 
     while (phase != TeachPhase::Done) {
-        g.safety.pollPhotocell();
         g.safety.pollSafetyEdge();
-        g.safety.pollTorqueLimit();
 
         // Any safety triggered: stop and wait until all are OK again.
         if (!g.safety.allOk()) {
@@ -64,19 +63,19 @@ void TeachSequence::run()
                 g.isLscActivated();
 
                 if (nowMs() - lastPrintCloseMs >= 1000) {
-                    ESP_LOGD(TAG, "[TEACH] Closing: counterTotal=%lld", static_cast<long long>(g.position));
+                    ESP_LOGD(TAG, "[TEACH] Closing: counterTotal=%lld", static_cast<long long>(g.motion.getPosition()));
                     lastPrintCloseMs = nowMs();
                 }
 
                 if (g.lscActivated) {
                     g.stopMotor();
                     phase = TeachPhase::OpenToLimit;
-                    g.position = 0;
+                    g.motion.setPosition(0);
                     g.lscActivated = false;
                     break;
                 }
 
-                if (!g.lscActivated && !g.moving) {
+                if (!g.lscActivated && !g.motion.getMoving()) {
                     g.startMotor(Direction::Close);
                 }
                 g.publishStatus();   // new: keep the Modbus status current
@@ -94,7 +93,7 @@ void TeachSequence::run()
                 g.isLsoActivated();
 
                 if (nowMs() - lastPrintOpenMs >= 1000) {
-                    ESP_LOGD(TAG, "[TEACH] Opening: counterTotal=%lld", static_cast<long long>(g.position));
+                    ESP_LOGD(TAG, "[TEACH] Opening: counterTotal=%lld", static_cast<long long>(g.motion.getPosition()));
                     lastPrintOpenMs = nowMs();
                 }
 
@@ -110,8 +109,8 @@ void TeachSequence::run()
             break;
 
         case TeachPhase::SavePosition:   // save the open position
-            g.teach.setPosO(g.position);
-            g.teach.setPosA(g.position);
+            g.teach.setPosO(g.motion.getPosition());
+            g.teach.setPosA(g.motion.getPosition());
             g.store.saveTeach(g.teach);
             ESP_LOGI(TAG, "Teaching complete. POS_O = %lld", static_cast<long long>(g.teach.getPosO()));
             phase = TeachPhase::Done;
@@ -124,24 +123,24 @@ void TeachSequence::run()
 
     // After teach, close for normal operation.
     g.closeAfterTeach = true;
-    g.setMainLoopStep(MainLoopStep::Closing, "Teach completed");
+    g.goTo(MainLoopStep::Closing, "Teach completed");
 }
 
 void TeachSequence::reestablishGatePosition()
 {
     GateController& g = gate;
 
-    const bool atOpen = g.io.isHigh(Input::Lso);
-    const bool atClose = g.io.isHigh(Input::Lsc);
+    const bool atOpen = g.events.getLevel(Level::Lso);
+    const bool atClose = g.events.getLevel(Level::Lsc);
 
     if (atOpen) {
-        g.position = g.teach.getPosO();
+        g.motion.setPosition(g.teach.getPosO());
         ESP_LOGI(TAG, "Gate detected at open limit. Setting counterTotal = POS_O.");
-        g.setMainLoopStep(MainLoopStep::Closing, "Closing after power-up");
+        g.goTo(MainLoopStep::Closing, "Closing after power-up");
     } else if (atClose) {
-        g.position = 0;
+        g.motion.setPosition(0);
         ESP_LOGI(TAG, "Gate detected at close limit. Setting counterTotal = 0.");
-        g.setMainLoopStep(MainLoopStep::ClosingNormalStop, "Position close after power-up");
+        g.goTo(MainLoopStep::ClosingNormalStop, "Position close after power-up");
         g.closeAfterTeach = true;
     } else {
         // Unknown position: close to LSC with all safeties active (blocks until there).
@@ -150,17 +149,17 @@ void TeachSequence::reestablishGatePosition()
             if (!g.ensureSafetyAndResume(Direction::Close)) {
                 continue;
             }
-            if (!g.isLscActivated() && !g.moving) {
+            if (!g.isLscActivated() && !g.motion.getMoving()) {
                 g.startMotor(Direction::Close);
             }
             g.publishStatus();   // new: keep the Modbus status current
             sleepMs(kPollIntervalMs);
         }
         g.stopMotor();
-        g.position = 0;
+        g.motion.setPosition(0);
         ESP_LOGI(TAG, "Homing complete. Gate at close limit.");
         g.closeAfterTeach = true;
-        g.setMainLoopStep(MainLoopStep::ClosingNormalStop, "Homing complete, at close limit");
+        g.goTo(MainLoopStep::ClosingNormalStop, "Homing complete, at close limit");
     }
 }
 
@@ -168,7 +167,7 @@ void TeachSequence::checkResetButton()
 {
     GateController& g = gate;
 
-    if (!g.io.isHigh(Input::Reset)) {
+    if (g.events.getLevel(Level::LearnHeld)) {
         g.store.clearTeach();
         g.teach.setPosA(0);
         g.teach.setPosO(0);

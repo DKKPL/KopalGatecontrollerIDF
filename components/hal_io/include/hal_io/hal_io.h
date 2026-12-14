@@ -3,25 +3,7 @@
 
 #include <cstdint>
 
-/**
- * @brief A digital input of the controller board.
- */
-enum class Input : uint8_t {
-    Lsc,                ///< limit switch closed (was _LscPinIn)
-    Lso,                ///< limit switch open (was _LsoPinIn)
-    Photocell,          ///< was _PhotoCellPinIn
-    SafetyEdge,         ///< was _SafetyEdgePinIn
-    Osc,                ///< open-stop-close button (was _OscPinIn)
-    Close,              ///< was _ClosePinIn
-    Open,               ///< was _OpenPinIn
-    Pedestrian,         ///< was _PedestrianPinIn
-    AutoClose,          ///< was _AutoClosePinIn
-    AuxIn,              ///< was _AuxPinIn
-    TorqueLimit,        ///< driver alarm (was _torqueLimitPinIn)
-    FeedbackDirection,  ///< direction feedback, only without quadrature encoder (was _feedbackDirectionPinIn)
-    Wifi,               ///< Wi-Fi switch (was _wifiPinIn)
-    Reset,              ///< reset button (was _ResetPinIn)
-};
+class Events;
 
 /**
  * @brief A digital output of the controller board.
@@ -41,14 +23,20 @@ class Io {
 public:
     /**
      * @brief Open every input and output pin; outputs start low (was SetDefaultGPIOStateCode).
+     *        The gate inputs then set their latch and event in events (call events.begin() first).
      * @param useQuadratureEncoder true: the direction feedback pin belongs to the encoder and stays closed
      */
-    void begin(bool useQuadratureEncoder);
+    void begin(bool useQuadratureEncoder, Events& events);
 
     /**
-     * @brief Read an input now (was _XxxPinIn.Read() == PinValue.High).
+     * @brief Read the direction feedback pin now; high = opening (was _feedbackDirectionPinIn.Read()).
      */
-    bool isHigh(Input input) const;
+    bool getFeedbackDirectionHigh() const;
+
+    /**
+     * @brief Read the Wi-Fi switch pin now; low = switch on (was _wifiPinIn.Read()).
+     */
+    bool getWifiSwitchHigh() const;
 
     /**
      * @brief Set an output high or low (was _XxxPinOut.Write).

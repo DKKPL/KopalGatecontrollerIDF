@@ -58,6 +58,7 @@ void Counter::begin(bool useQuadratureEncoder)
 
     ESP_ERROR_CHECK(pcnt_unit_enable(unit));
     ESP_ERROR_CHECK(pcnt_unit_clear_count(unit));
+    lastTotal = 0;
     ESP_ERROR_CHECK(pcnt_unit_start(unit));
 }
 
@@ -71,10 +72,13 @@ int32_t Counter::takeCount()
     if (unit == nullptr) {
         return 0;
     }
-    int count = 0;
-    pcnt_unit_get_count(unit, &count);
-    pcnt_unit_clear_count(unit);
-    return count;
+    // The count is never cleared here: a pulse between reading and clearing would be lost.
+    // The difference with the last total is the same, and wraps correctly past 2^31.
+    int total = 0;
+    pcnt_unit_get_count(unit, &total);
+    const int32_t pulses = static_cast<int32_t>(static_cast<uint32_t>(total) - static_cast<uint32_t>(lastTotal));
+    lastTotal = total;
+    return pulses;
 }
 
 void Counter::stop()

@@ -60,7 +60,7 @@ bool WifiManager::start()
 void WifiManager::applyWifiSwitch()
 {
     // The switch pulls the pin low when it is on (was _wifiPinIn.Read() == PinValue.Low)
-    if (kForceWifiOnForDebug || !io.isHigh(Input::Wifi)) {
+    if (kForceWifiOnForDebug || !io.getWifiSwitchHigh()) {
         enableWifi();
     } else {
         disableWifi();

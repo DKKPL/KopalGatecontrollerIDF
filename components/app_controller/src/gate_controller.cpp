@@ -1,46 +1,46 @@
 #include "app_controller/gate_controller.h"
 
-#include <cmath>
-
 #include "config/advanced_settings.h"
 #include "config/config_storage.h"
 #include "config/public_settings.h"
 #include "config/teach_settings.h"
 #include "esp_log.h"
-#include "hal_counter/hal_counter.h"
+#include "signals/signals.h"
 #include "hal_io/hal_io.h"
 #include "hal_motor/hal_motor.h"
 #include "motor_control/time_util.h"
 
 static const char* TAG = "gate";
 
-GateController::GateController(Io& io, Motor& motor, Counter& counter,
+// Presses that wait (set) until a state function handles and clears them.
+static const uint32_t kStatePresses = Events::bit(Event::Osc) | Events::bit(Event::Pedestrian) |
+                                      Events::bit(Event::Open) | Events::bit(Event::Close);
+// Everything else except the two that update() and applySettingsIfAsked() clear: only wakes the gate.
+static const uint32_t kWakeOnly = kAllEvents & ~kStatePresses &
+                                  ~Events::bit(Event::AutoCloseToggle) & ~Events::bit(Event::ApplySettings);
+
+GateController::GateController(Io& io, Events& events, Motor& motor, Counter& counter,
                                const PublicSettings& pub, AdvancedSettings& adv,
                                TeachSettings& teach, ConfigStorage& store)
-    : io(io), motor(motor), counter(counter), pub(pub), adv(adv), teach(teach), store(store),
-      safety(io, adv), safetyActions(motor, io, safety, adv), commands(io), outputs(io, adv),
-      ramp(motor), teachSeq(*this)
+    : io(io), events(events), motor(motor), pub(pub), adv(adv), teach(teach), store(store),
+      safety(events, adv), safetyActions(motor, io, safety, adv), commands(events), outputs(io, adv),
+      motion(motor, counter, io, adv, events), teachSeq(*this), lockTimer(events), lightTimer(events), maxRunTimer(events),
+      simOpenTimer(events), autoCloseTimer(events), untilStandstillTimer(events, Event::Tick), startTimer(events)
 {
     // New: blocking waits in these parts refresh the status first, so Modbus sees the outputs change.
-    outputs.setWaitHandler([this] { publishStatus(); });
     safetyActions.setWaitHandler([this] { publishStatus(); });
 }
 
-void GateController::drainCommands()
+void GateController::applySettingsIfAsked()
 {
-    GateCommand cmd;
-    while (xQueueReceive(commandQueue, &cmd, 0) == pdTRUE) {
-        if (cmd == GateCommand::ApplySettings) {
-            motor.applyUseMotorDisableSetting();   // web saved the settings (was Program.ApplyUseMotorDisableSetting)
-            continue;
-        }
-        commands.applyCommand(cmd);
+    if (events.clear(Event::ApplySettings)) {
+        motor.applyUseMotorDisableSetting();   // web saved the settings (was Program.ApplyUseMotorDisableSetting)
     }
 }
 
 const MoveTrace& GateController::getTrace() const
 {
-    return trace;
+    return motion.getTrace();
 }
 
 void GateController::setCompleteCloseHandler(std::function<void()> handler)
@@ -55,12 +55,9 @@ void GateController::setEntryPointHandler(std::function<void()> handler)
 
 void GateController::start()
 {
-    const int64_t now = nowMs();
-    lastStartMs = now;     // C#: DateTime.UtcNow at startup
-    lastStopMs = now;
-    lastUpdateMs = now;
+    outputs.engageLock();  // the pins start low: set the lock pin to match locked = true (a magnet lock needs High)
+    startIdleTimers();     // count the idle time from startup
 
-    commandQueue = xQueueCreate(kQueueLength, sizeof(GateCommand));
     xTaskCreate(&GateController::taskEntry, "gate", kTaskStack, this, kTaskPriority, &task);
 }
 
@@ -72,7 +69,15 @@ void GateController::taskEntry(void* arg)
 // Any task: queue a command for the gate task.
 bool GateController::post(GateCommand cmd)
 {
-    return commandQueue != nullptr && xQueueSend(commandQueue, &cmd, 0) == pdTRUE;
+    switch (cmd) {
+    case GateCommand::Open:            events.set(Event::Open); break;
+    case GateCommand::Close:           events.set(Event::Close); break;
+    case GateCommand::Osc:             events.set(Event::Osc); break;
+    case GateCommand::Pedestrian:      events.set(Event::Pedestrian); break;
+    case GateCommand::ToggleAutoClose: events.set(Event::AutoCloseToggle); break;
+    case GateCommand::ApplySettings:   events.set(Event::ApplySettings); break;
+    }
+    return true;
 }
 
 // Any task: copy of the latest status.
@@ -90,11 +95,11 @@ void GateController::publishStatus()
     GateStatus s;
     s.step = step;
     s.teachPhase = teachSeq.getPhase();
-    s.position = position;
-    s.rpm = rpm;
+    s.position = motion.getPosition();
+    s.rpm = motion.getRpm();
     s.speedDuty = motor.getSpeed();
     s.torqueDuty = motor.getTorque();
-    s.moving = moving;
+    s.moving = motion.getMoving();
     s.locked = outputs.isLocked();
     s.flash = outputs.isFlashOn();
     s.passageLight = outputs.isPassageLightOn();
@@ -105,7 +110,7 @@ void GateController::publishStatus()
     s.photocellTriggered = safety.isPhotocellTriggered();
     s.safetyEdgeTriggered = safety.isSafetyEdgeTriggered();
     s.torqueLimitTriggered = safety.isTorqueLimitTriggered();
-    s.actualDirectionOpening = actualDirectionOpening;
+    s.actualDirectionOpening = motion.getOpening();
     s.lsoActivated = lsoActivated;
     s.lscActivated = lscActivated;
 
@@ -134,12 +139,12 @@ void GateController::run()
             stopMotor();
 
             if (step == MainLoopStep::Opening) {
-                setMainLoopStep(MainLoopStep::OpeningNormalStop, "Max run time restart");
+                goTo(MainLoopStep::OpeningNormalStop, "Max run time restart");
             } else if (step == MainLoopStep::Closing) {
-                setMainLoopStep(MainLoopStep::ClosingNormalStop, "Max run time restart");
+                goTo(MainLoopStep::ClosingNormalStop, "Max run time restart");
             }
         } else {
-            setMainLoopStep(MainLoopStep::Teach, "EntryPoint initialization");
+            goTo(MainLoopStep::Teach, "EntryPoint initialization");
             teachSeq.run();
         }
 
@@ -149,90 +154,114 @@ void GateController::run()
 
 void GateController::normalOperation()
 {
-    int64_t lastPrintMs = 0;
-    bool lastDirectionHigh = io.hasFeedbackDirection() ? io.isHigh(Input::FeedbackDirection) : false;
+    // Presses during teach or homing are not commands (the old polling did not see them either).
+    // Settings stay: web settings and the Modbus auto-close toggle (coil 9) are handled after teach.
+    events.clearMask(kAllEvents & ~Events::bit(Event::ApplySettings) & ~Events::bit(Event::AutoCloseToggle));
 
-    // Main operation loop: poll inputs, update state, dispatch the state handler.
+    // Main operation loop: read inputs, update state, dispatch the state handler, sleep until an event.
     while (!restartRequested) {
-        // Direction pin (only wired when the quadrature encoder is not used).
-        if (io.hasFeedbackDirection()) {
-            const bool directionHigh = io.isHigh(Input::FeedbackDirection);
-            if (directionHigh != lastDirectionHigh) {
-                actualDirectionOpening = !directionHigh;   // C#: (value == PinValue.Low)
-                lastDirectionHigh = directionHigh;
-            }
-        }
-
-        if (moving) {
-            updatePositionAndRpm();
-
-            if (trace.due()) {
-                const char traceDir = step == MainLoopStep::Closing ? 'C'
-                                    : step == MainLoopStep::Opening ? 'O' : '?';
-                const char traceRamp = ramp.rampingDown() ? 'D' : (ramp.rampingUp() ? 'U' : '-');
-                trace.record(position, motor.getSpeed(), rpm, traceDir, traceRamp,
-                              io.isHigh(Input::Lso), io.isHigh(Input::Lsc));
-            }
-        }
-
-        if (nowMs() - lastPrintMs >= 2000) {
-            ESP_LOGD(TAG, "Status: counterTotal=%lld, torque=%.2f, speed (rpm)=%.2f, POS_O=%lld",
-                     static_cast<long long>(position), motor.getTorque(), rpm,
-                     static_cast<long long>(teach.getPosO()));
-            lastPrintMs = nowMs();
-        }
-
-        // Centralized polling
-        commands.pollOpen();
-        commands.pollClose();
-        commands.pollOsc();
-        commands.pollPedestrian();
-        commands.pollAutoClose();
-
-        drainCommands();   // was PollRemoteCommands(); ProcessModbusCli/DrainMbLog -> Modbus task
+        // Inputs: button levels; presses stay set as events until a state clears them
+        commands.update();
+        applySettingsIfAsked();   // was PollRemoteCommands(); ProcessModbusCli/DrainMbLog -> Modbus task
+        events.clearMask(kWakeOnly);   // these only wake the gate; but are not handles really
 
         isLsoActivated();
         isLscActivated();
 
-        safety.pollPhotocell();
         safety.pollSafetyEdge();
-        safetyActions.handleSafetyEdgeIfNeeded(adv.getBtAftSe(), interruptedMovement(), actualDirectionOpening);
-        safety.pollTorqueLimit();
-
-        engageLockAfterMotorStop();
-        passageLightOffAfterMotorStop();
-
-        // Reset the auto-close timer while SF_C is triggered.
-        if (commands.autoClose && !safety.closeOk()) {
-            lastStopMs = nowMs();
-            ESP_LOGD(TAG, "AutoClose timer reset due to SF_C trigger.");
+        if (!waitingForSafeties) {   // not during a safety wait (the old wait loop did not do it either)
+            safetyActions.handleSafetyEdgeIfNeeded(adv.getBtAftSe(), interruptedMovement(), motion.getOpening());
         }
 
         updateAutoCloseTimer();
 
-        switch (step) {
-        case MainLoopStep::Closing:                     stateClosing(); break;
-        case MainLoopStep::ClosingNormalStop:           stateClosingNormalStop(); break;
-        case MainLoopStep::Opening:                     stateOpening(); break;
-        case MainLoopStep::OpeningNormalStop:           stateOpeningNormalStop(); break;
-        case MainLoopStep::SafetyCloseAfterClosing:     stateSafetyCloseAfterClosing(); break;
-        case MainLoopStep::SafetyOpenCloseAfterClosing: stateSafetyOpenCloseAfterClosing(); break;
-        case MainLoopStep::SafetyOpenAfterOpening:      stateSafetyOpenAfterOpening(); break;
-        case MainLoopStep::SafetyOpenCloseAfterOpening: stateSafetyOpenCloseAfterOpening(); break;
-        default: break;
+        const uint32_t pressesBefore = events.get() & kStatePresses;   // the presses this state run sees
+        runState();         // Opening and Closing also tick Motion (speed zones, ramp, trace)
+
+        // The state changed: run the new state right away instead of waiting for an event.
+        if (stepChanged) {
+            stepChanged = false;
+            continue;
         }
 
-        ramp.tick();       // new: replaces RampUpThread / RampDownThread
-        publishStatus();    // new: snapshot for Modbus / web
-        sleepMs(kPollIntervalMs);
+        publishStatus();    // snapshot for Modbus / web, once the state is settled
+
+        // Sleep until something new happens: while the motor runs Motion sets Event::Tick every 10 ms,
+        // the timers set Event::Timer. Presses still waiting for a state are left out of the mask,
+        // so they do not wake it again. Events that are already there do not trigger a new wake.
+        // Only presses the state already saw count as waiting: one that came during this pass still wakes it.
+        const uint32_t waiting = pressesBefore & events.get();
+        events.wait(kAllEvents & ~waiting);
     }
 }
 
-void GateController::setMainLoopStep(MainLoopStep newStep, const char* reason)
+void GateController::goTo(MainLoopStep next, const char* reason)
 {
-    if (step != newStep) {
-        ESP_LOGI(TAG, "State: %s | Reason: %s", toString(newStep), reason);
-        step = newStep;
+    if (step == next) {
+        return;
+    }
+    exitState(step);
+    ESP_LOGI(TAG, "State: %s | Reason: %s", toString(next), reason);
+    step = next;
+    enterState(next);
+    stepChanged = true;   // the loop runs the new state right away
+}
+
+void GateController::enterState(MainLoopStep state)
+{
+    switch (state) {
+    case MainLoopStep::ClosingNormalStop:
+    case MainLoopStep::OpeningNormalStop:
+        stopMotor();                                  // also clears the ramp
+        torqueRetryCounter = 0;                       // reset the torque retry counter
+        untilStandstillTimer.start(kPollIntervalMs);  // first run-out check 10 ms after the stop (as before)
+        break;
+    case MainLoopStep::SafetyCloseAfterClosing:
+    case MainLoopStep::SafetyOpenAfterOpening:
+        stopMotor();
+        waitingForSafeties = false;
+        break;
+    case MainLoopStep::SafetyOpenCloseAfterClosing:
+    case MainLoopStep::SafetyOpenCloseAfterOpening:
+        stopMotor(true);                              // safety edge: force stop
+        waitingForSafeties = false;
+        break;
+    default:
+        break;                                        // Opening, Closing: the motor starts in run
+    }
+}
+
+void GateController::runState()
+{
+    switch (step) {
+    case MainLoopStep::Closing:                     runMoving(false); break;
+    case MainLoopStep::ClosingNormalStop:           runClosingNormalStop(); break;
+    case MainLoopStep::Opening:                     runMoving(true); break;
+    case MainLoopStep::OpeningNormalStop:           runOpeningNormalStop(); break;
+    case MainLoopStep::SafetyCloseAfterClosing:     runSafetyStop(false); break;
+    case MainLoopStep::SafetyOpenCloseAfterClosing: runSafetyEdgeStop(false); break;
+    case MainLoopStep::SafetyOpenAfterOpening:      runSafetyStop(true); break;
+    case MainLoopStep::SafetyOpenCloseAfterOpening: runSafetyEdgeStop(true); break;
+    default: break;
+    }
+}
+
+void GateController::exitState(MainLoopStep state)
+{
+    switch (state) {
+    case MainLoopStep::ClosingNormalStop:
+    case MainLoopStep::OpeningNormalStop:
+        untilStandstillTimer.stop();
+        idleHeld = false;   // the next stop starts the lock and light timers itself
+        break;
+    case MainLoopStep::SafetyCloseAfterClosing:
+    case MainLoopStep::SafetyOpenAfterOpening:
+    case MainLoopStep::SafetyOpenCloseAfterClosing:
+    case MainLoopStep::SafetyOpenCloseAfterOpening:
+        waitingForSafeties = false;   // the loop handles the safety edge again
+        break;
+    default:
+        break;
     }
 }
 
@@ -251,96 +280,283 @@ Interrupted GateController::interruptedMovement() const
     }
 }
 
-void GateController::stateClosing()
+MainLoopStep GateController::getMoveStep(bool opening) const
 {
-    // 1. Safety transition: exit immediately if triggered
-    if (!safety.closeOk()) {
-        ESP_LOGI(TAG, "Safety triggered: SF_C()");
+    return opening ? MainLoopStep::Opening : MainLoopStep::Closing;
+}
 
-        if (atPedestrianPosition && checkPedestrianZone()) {
-            commands.pedestrianPressed = true;
+MainLoopStep GateController::getStopStep(bool opening) const
+{
+    return opening ? MainLoopStep::OpeningNormalStop : MainLoopStep::ClosingNormalStop;
+}
+
+// Opening or Closing: check safeties, stop presses and limits, then drive.
+void GateController::runMoving(bool opening)
+{
+    // Moving: read the encoder, check the max run time, and log the progress every 2 s (debug)
+    if (motion.getMoving()) {
+        motion.readEncoder(true, true);
+        checkMaxRunTimeExceeded();
+
+        const int64_t now = nowMs();
+        if (now - lastProgressLogMs >= 2000) {
+            ESP_LOGD(TAG, "Status: counterTotal=%lld, torque=%.2f, speed (rpm)=%.2f, POS_O=%lld",
+                     static_cast<long long>(motion.getPosition()), motor.getTorque(), motion.getRpm(),
+                     static_cast<long long>(teach.getPosO()));
+            lastProgressLogMs = now;
+        }
+    }
+
+    // Same direction again: means nothing (it would move again after the next stop)
+    events.clear(opening ? Event::Open : Event::Close);
+
+    // 1. Safety: stop and wait
+    const bool directionSafetyOk = opening ? safety.openOk() : safety.closeOk();
+    // 1a Safety trigger
+    if (!directionSafetyOk) {
+        ESP_LOGI(TAG, "Safety triggered: %s", opening ? "SF_O()" : "SF_C()");
+        // Photocell in the pedestrian zone while closing from there: back to that position after the wait
+        if (!opening && atPedestrianPosition && checkPedestrianZone()) {
+            events.set(Event::Pedestrian);
             atPedestrianPosition = false;
         }
-        setMainLoopStep(MainLoopStep::SafetyCloseAfterClosing, "Safety triggered during closing");
+        goTo(opening ? MainLoopStep::SafetyOpenAfterOpening : MainLoopStep::SafetyCloseAfterClosing,
+             "Safety triggered");
         return;
-    } else if (!safety.edgeOk()) {
+    }
+    // 1b Safety edge trigger
+    if (!safety.edgeOk()) {
         ESP_LOGI(TAG, "Safety triggered: SF_O_C()");
-        setMainLoopStep(MainLoopStep::SafetyOpenCloseAfterClosing, "Safety triggered during closing");
+        goTo(opening ? MainLoopStep::SafetyOpenCloseAfterOpening : MainLoopStep::SafetyOpenCloseAfterClosing,
+             "Safety edge triggered");
         return;
     }
 
-    // 2. Stop/limit transition: exit immediately if triggered
-    if (commands.latchedOsc || commands.openPressed || lscActivated) {
+    // 2. OSC, a press for the other direction, or the limit: stop.
+    //    The other direction stays set: the stop state reverses after standstill.
+    const Event reverse = opening ? Event::Close : Event::Open;
+    const bool atLimit = opening ? lsoActivated : lscActivated;
+    if (events.isSet(Event::Osc) || events.isSet(reverse) || atLimit) {
         ESP_LOGI(TAG, "Stop/limit triggered");
-        commands.openPressed = false;
-        commands.latchedOsc = false;
-        if (lscActivated) {
-            position = 0;
+        events.clear(Event::Osc);
+        pedestrianMode = false;
+        if (!opening) {
+            if (lscActivated) {
+                motion.setPosition(0);
+            }
+            adv.increaseStopCount();   // only stops while closing are counted
+            stopCountSaved = false;
         }
-        setMainLoopStep(MainLoopStep::ClosingNormalStop, "Stop/limit triggered during closing");
-        adv.increaseStopCount();
-        stopCountSaved = false;
+        goTo(getStopStep(opening), "Stop/limit triggered");
         return;
     }
 
-    // 3. Normal closing operation
-    if (completeOpen && !io.isHigh(Input::Lso)) {
+    // 3. Just left the other limit: the position starts from that limit (CompleteClose is set so that points to the limit just left).
+    if (opening && completeClose && !events.getLevel(Level::Lsc)) {
+        completeClose = false;
+        lscActivated = false;
+        teach.setPosA(0);
+        motion.setPosition(0);
+    } else if (!opening && completeOpen && !events.getLevel(Level::Lso)) {
         completeOpen = false;
         lsoActivated = false;
         teach.setPosA(teach.getPosO());
-        position = teach.getPosO();
+        motion.setPosition(teach.getPosO());
     }
 
-    // Pedestrian: always stop at the pedestrian opening
-    if (pedestrianMode) {
-        const int64_t distanceToPedes = position - pedestrianPulses();
-        if (distanceToPedes <= 0) {
-            pedestrianMode = false;
-            atPedestrianPosition = true;
-            setMainLoopStep(MainLoopStep::ClosingNormalStop, "Pedestrian hold: reached pedestrian opening");
-            return;
+    // 4. Pedestrian position reached: stop there
+    if (stopAtPedestrianPosition()) {
+        return;
+    }
+
+    // 5. Drive (does nothing when already running; Motion keeps the speed up to date)
+    startMotor(opening ? Direction::Open : Direction::Close);
+
+    // 6. Pedestrian press while moving
+    if (events.isSet(Event::Pedestrian)) {
+        const int ahead = opening ? -1 : 1;   // the pedestrian position lies ahead in this direction
+        const int pedDir = checkPedestrianDirection();
+        if (pedDir == ahead) {
+            // Keep driving, stop at the pedestrian position
+            pedestrianMode = true;
+            motion.setTarget(pedestrianPulses());
+            events.clear(Event::Pedestrian);
+        } else if (pedDir == 0) {
+            events.clear(Event::Pedestrian);
+            goTo(getStopStep(opening), "Pedestrian: already at the position");
+        } else {
+            // Pedestrian position behind: stop. Closing keeps the press (the stop state drives back to it),
+            // opening drops it (the gate only stops).
+            pedestrianMode = true;
+            if (opening) {
+                events.clear(Event::Pedestrian);
+            }
+            goTo(getStopStep(opening), "Pedestrian: position behind");
         }
     }
 
-    // 4. Set motor speed and start closing
-    startMotor(Direction::Close);
-    setMotorSpeed();
+    // 7. While moving: speed zones, ramp, trace
+    motion.tick();
+}
 
-    // 5. Pedestrian mode handling
-    if (commands.pedestrianPressed) {
-        switch (checkPedestrianDirection()) {
-        case 1:    // close gate to pedestrian
-            pedestrianMode = true;
-            commands.pedestrianPressed = false;
-            setMainLoopStep(MainLoopStep::Closing, "Pedestrian mode closing");
-            break;
-        case 0:    // close gate completely
-            commands.pedestrianPressed = false;
-            setMainLoopStep(MainLoopStep::ClosingNormalStop, "Pedestrian mode closing complete");
-            break;
-        case -1:   // open gate to pedestrian (pedestrianPressed stays set, as in C#)
-            pedestrianMode = true;
-            setMainLoopStep(MainLoopStep::ClosingNormalStop, "Pedestrian mode opening");
-            break;
+// Fully open/closed: at the limit the motor goes off; short of it, push on with extra force.
+// True while pushing (the state waits for the next pass).
+bool GateController::pushToLimit(bool opening)
+{
+    const bool complete = opening ? completeOpen : completeClose;
+    if (!complete) {
+        return false;
+    }
+    const bool atLimit = opening ? lsoActivated : lscActivated;
+    if (atLimit) {
+        // Limit reached: stop and clear the torque alarm, then handle buttons
+        motor.setRun(false);
+        motor.setSpeed(0.0f);
+    } else {
+        // Marked complete but the limit is not reached: push with extra force
+        motor.setSpeed(static_cast<float>(adv.getSpdExtForce()));
+        motor.setTorque(adv.getTqOps());
+        motor.setDirection(opening ? Direction::Open : Direction::Close);
+        motor.setRun(true);
+        ESP_LOGD(TAG, "[EXTRA FORCE] SPD_EXT_FORCE: %.2f", adv.getSpdExtForce());
+    }
+    safetyActions.resetTorqueLimitIfTriggered(false, interruptedMovement(), motion.getOpening());
+    return !atLimit;
+}
+
+// True while the motor still runs out after the stop. Measured only when the 10 ms timer fired,
+// not on other wakes (a shorter window can count 0 pulses while the motor still runs out).
+bool GateController::untilStandstillAction()
+{
+    if (untilStandstillTimer.isRunning()) {
+        return true;
+    }
+    if (untilStandstillTimer.isDue()) {
+        if (motion.readEncoder(true, false) > 0) {
+            untilStandstillTimer.start(kPollIntervalMs);
+            return true;
         }
+        untilStandstillTimer.stop();
+    }
+    return false;
+}
+
+// Motor stands still: lock and light, hold their timers while SF_C blocks auto-close, save the stop counter once.
+void GateController::standstillAction()
+{
+    updateLockAndLight();
+
+    // While auto-close is on and SF_C is triggered, the lock and light wait; they count again from when it clears.
+    const bool holdIdle = commands.autoClose && !safety.closeOk();
+    if (holdIdle) {
+        lockTimer.stop();
+        lightTimer.stop();
+    } else if (idleHeld) {
+        startIdleTimers();
+    }
+    idleHeld = holdIdle;
+
+    // Save the stop counter if it changed
+    if (!stopCountSaved) {
+        stopCountSaved = true;
+        store.saveStopCount(adv.getStopCount());
     }
 }
 
-void GateController::stateClosingNormalStop()
+// Auto-close is on, its timer ran out and nothing blocks it (photocell, Open, not at a full stop position).
+bool GateController::autoCloseDue() const
 {
-    stopMotor();
+    // Auto-close is switched off
+    if (!commands.autoClose) {
+        return false;
+    }
+    // The gate may not close (photocell)
+    if (!safety.closeOk()) {
+        return false;
+    }
+    // The gate is not fully open (LSO) and not at the pedestrian position
+    if (!lsoActivated && checkPedestrianDirection() != 0) {
+        return false;
+    }
+    // Open is held or pressed
+    if (events.getLevel(Level::OpenHeld) || events.isSet(Event::Open)) {
+        return false;
+    }
+    // The auto-close time ran out
+    return autoCloseTimer.isDue();
+}
 
-    // Stop any ramp and reset the torque retry counter
-    ramp.clear();
-    torqueRetryCounter = 0;
+// Button presses while stopped (priority: Open, Close, OSC, Pedestrian). OSC goes the other way.
+void GateController::handleStopPresses(bool opening)
+{
+    if (events.isSet(Event::Open)) {
+        pedestrianMode = false;
+        atPedestrianPosition = false;
+        events.clear(Event::Open);
 
-    // Post-teach and pedestrian hold
-    if (closeAfterTeach && commands.pedestrianHold && !commands.autoClose) {
-        commands.pedestrianPressed = true;
+        if (!lsoActivated) {   // only if the gate is not fully open
+            events.clear(Event::Osc);   // new movement starts: drop pending OSC
+            events.clear(Event::Close); // open wins: a kept Close would stop the opening at once
+            if (checkPedestrianDirection() == -1 && events.getLevel(Level::PedestrianHeld)) {
+                pedestrianMode = true;
+            }
+            goTo(MainLoopStep::Opening, "Open button pressed");
+        }
+        return;
+    }
+
+    if (events.isSet(Event::Close)) {
+        pedestrianMode = false;
+        atPedestrianPosition = false;
+        events.clear(Event::Close);
+
+        // After closing: only if the gate is not fully closed
+        if (!opening && (completeClose || lscActivated)) {
+            return;
+        }
+        events.clear(Event::Osc);   // close wins, drop any pending OSC
+        if (checkPedestrianDirection() == 1 && events.getLevel(Level::PedestrianHeld)) {
+            pedestrianMode = true;
+        }
+        goTo(MainLoopStep::Closing, "Close button pressed");
+        return;
+    }
+
+    if (events.isSet(Event::Osc)) {
+        pedestrianMode = false;
+        atPedestrianPosition = false;
+        events.clear(Event::Osc);
+
+        const int pedDir = checkPedestrianDirection();
+        if ((pedDir == -1 || pedDir == 1) && events.getLevel(Level::PedestrianHeld)) {
+            pedestrianMode = true;
+        }
+        goTo(getMoveStep(!opening), "OSC button pressed");   // OSC: the other way
+        return;
+    }
+
+    if (events.isSet(Event::Pedestrian)) {
+        events.clear(Event::Pedestrian);
+        events.clear(Event::Osc);
+        moveToPedestrianPosition();
+        return;
+    }
+
+    updatePedestrianMode();
+}
+
+void GateController::runClosingNormalStop()
+{
+    // Pedestrian held at power-up (e.g. a time switch): the gate only moves on a new press,
+    // so make one press, once, after teach or power-up. Then the gate opens to the pedestrian position.
+    // This must be in run, not in enter: at power-up enter runs while teach is still busy, and
+    // normalOperation() clears all events after that, so the press would be lost.
+    if (closeAfterTeach && events.getLevel(Level::PedestrianHeld) && !commands.autoClose) {
+        events.set(Event::Pedestrian);
     }
     closeAfterTeach = false;
 
-    completeClose = lscActivatedLatched && !moving;
+    completeClose = lscActivatedLatched && !motion.getMoving();
 
     if (completeClose) {
         justClosed = true;
@@ -349,483 +565,171 @@ void GateController::stateClosingNormalStop()
         }
     }
 
-    if (lscActivated && completeClose) {
-        // LSC reached: stop and clear the torque alarm, then handle buttons below
-        motor.setRun(false);
-        motor.setSpeed(0.0f);
-        safetyActions.resetTorqueLimitIfTriggered(false, interruptedMovement(), actualDirectionOpening);
-    } else if (!lscActivated && completeClose) {
-        // Marked complete but LSC not reached: push with extra force
-        motor.setSpeed(static_cast<float>(adv.getSpdExtForce()));
-        motor.setTorque(adv.getTqOps());
-        motor.setDirection(Direction::Close);
-        motor.setRun(true);
-        ESP_LOGD(TAG, "[EXTRA FORCE] SPD_EXT_FORCE: %.2f", adv.getSpdExtForce());
-        safetyActions.resetTorqueLimitIfTriggered(false, interruptedMovement(), actualDirectionOpening);
+    if (pushToLimit(false)) {
         return;
     }
 
     // Wait for the motor to stop
-    while (updatePositionAndRpm(true, false) > 0) {
-        pollAndLatchInputCommands();
-        sleepMs(kPollIntervalMs);
+    if (untilStandstillAction()) {
+        return;
     }
 
-    passageLightOffAfterMotorStop();
-
-    // Save the stop counter if it changed
-    if (!stopCountSaved) {
-        stopCountSaved = true;
-        store.saveStopCount(adv.getStopCount());
-    }
-
-    isLsoActivated();
+    standstillAction();
 
     // Duration test: simulate an open command after the gate is completely closed
     if (adv.getSimOpenEnabled() && completeClose) {
-        if (simOpenClosedSinceMs < 0) {
-            simOpenClosedSinceMs = nowMs();
+        if (!simOpenTimer.isRunning() && !simOpenTimer.isDue()) {
+            simOpenTimer.start(static_cast<uint32_t>(adv.getSimOpenDelayS()) * 1000);
         }
-        if (secondsSince(simOpenClosedSinceMs) >= adv.getSimOpenDelayS()) {
-            simOpenClosedSinceMs = -1;
+        if (simOpenTimer.isDue()) {
+            simOpenTimer.stop();
             pedestrianMode = false;
             atPedestrianPosition = false;
-            commands.latchedOpen = false;
-            commands.openPressed = false;
-            commands.latchedOsc = false;   // open wins, drop any pending OSC
-            setMainLoopStep(MainLoopStep::Opening, "Simulated open command (duration test)");
+            events.clear(Event::Open);
+            events.clear(Event::Osc);   // open wins, drop any pending OSC
+            goTo(MainLoopStep::Opening, "Simulated open command (duration test)");
             return;
         }
     } else {
-        simOpenClosedSinceMs = -1;
+        simOpenTimer.stop();
     }
 
     updateAutoCloseTimer();
 
     // Auto-close
-    if (commands.autoClose && safety.closeOk() && (checkPedestrianDirection() == 0 || lsoActivated) &&
-        !commands.openPressed && !commands.latchedOpen &&
-        autoCloseTimer.elapsed(nowMs(), pub.getAutoCloseDelay())) {
-        if (commands.pedestrianHold) {
+    if (autoCloseDue()) {
+        if (events.getLevel(Level::PedestrianHeld)) {
             return;   // no auto-close while pedestrian is held
         }
-        commands.latchedOsc = false;
-        setMainLoopStep(MainLoopStep::Closing, "Auto-close triggered");
+        events.clear(Event::Osc);
+        goTo(MainLoopStep::Closing, "Auto-close triggered");
         return;
     }
 
-    // Buttons (priority: Open, Close, OSC, Pedestrian)
-    if (commands.latchedOpen || commands.openPressed) {
-        pedestrianMode = false;
-        atPedestrianPosition = false;
-        commands.latchedOpen = false;
-        commands.openPressed = false;
-
-        if (!lsoActivated) {   // only if the gate is not fully open
-            commands.latchedOsc = false;   // new movement starts: drop pending OSC
-            if (checkPedestrianDirection() == -1 && commands.pedestrianHold) {
-                pedestrianMode = true;
-            }
-            setMainLoopStep(MainLoopStep::Opening, "Open button pressed (latched or direct)");
-        }
-        return;
-    }
-
-    isLscActivated();
-
-    if (commands.latchedClose || commands.closePressed) {
-        pedestrianMode = false;
-        atPedestrianPosition = false;
-        commands.latchedClose = false;
-        commands.closePressed = false;
-
-        if (!completeClose && !lscActivated) {   // only if the gate is not fully closed
-            commands.latchedOsc = false;
-            if (checkPedestrianDirection() == 1 && commands.pedestrianHold) {
-                pedestrianMode = true;
-            }
-            setMainLoopStep(MainLoopStep::Closing, "Close button pressed (latched or direct)");
-        }
-        return;
-    }
-
-    if (commands.latchedOsc) {
-        pedestrianMode = false;
-        atPedestrianPosition = false;
-        commands.latchedOsc = false;
-
-        const int pedDir = checkPedestrianDirection();
-        if ((pedDir == -1 || pedDir == 1) && commands.pedestrianHold) {
-            pedestrianMode = true;
-        }
-        setMainLoopStep(MainLoopStep::Opening, "OSC button pressed (latched)");
-        return;
-    }
-
-    if (commands.latchedPedestrian || commands.pedestrianPressed) {
-        commands.latchedPedestrian = false;
-        commands.pedestrianPressed = false;
-        commands.latchedOsc = false;
-
-        switch (checkPedestrianDirection()) {
-        case 1:  pedestrianMode = true;  setMainLoopStep(MainLoopStep::Closing, "Pedestrian mode closing"); break;
-        case 0:  pedestrianMode = false; setMainLoopStep(MainLoopStep::Closing, "Pedestrian mode closing complete"); break;
-        case -1: pedestrianMode = true;  setMainLoopStep(MainLoopStep::Opening, "Pedestrian mode opening"); break;
-        }
-        return;
-    }
-
-    updatePedestrianMode();
+    handleStopPresses(false);
 }
 
-void GateController::stateOpening()
+void GateController::runOpeningNormalStop()
 {
-    // 1. Safety transition: exit immediately if triggered
-    if (!safety.openOk()) {
-        ESP_LOGI(TAG, "Safety triggered: SF_O()");
-        setMainLoopStep(MainLoopStep::SafetyOpenAfterOpening, "Safety triggered during opening");
-        return;
-    } else if (!safety.edgeOk()) {
-        ESP_LOGI(TAG, "Safety triggered: SF_O_C()");
-        setMainLoopStep(MainLoopStep::SafetyOpenCloseAfterOpening, "Safety triggered during opening");
-        return;
-    }
+    completeOpen = lsoActivatedLatched && !motion.getMoving();
 
-    // 2. Stop/limit transition: exit immediately if triggered
-    if (commands.latchedOsc || commands.closePressed || lsoActivated) {
-        ESP_LOGI(TAG, "Stop/limit triggered");
-        commands.closePressed = false;
-        commands.latchedOsc = false;
-        pedestrianMode = false;
-        setMainLoopStep(MainLoopStep::OpeningNormalStop, "Stop/limit triggered during opening");
-        return;
-    }
-
-    // 3. Normal opening operation
-    if (completeClose && !io.isHigh(Input::Lsc)) {
-        completeClose = false;
-        lscActivated = false;
-        teach.setPosA(0);
-        position = 0;
-    }
-
-    // Pedestrian: always stop at the pedestrian opening
-    if (pedestrianMode) {
-        const int64_t distanceToPedes = position - pedestrianPulses();
-        if (distanceToPedes >= 0) {
-            pedestrianMode = false;
-            atPedestrianPosition = true;
-            setMainLoopStep(MainLoopStep::OpeningNormalStop, "Pedestrian hold: reached pedestrian opening");
-            return;
-        }
-    }
-
-    // 4. Set motor speed and start opening
-    startMotor(Direction::Open);
-    setMotorSpeed();
-
-    // 5. Pedestrian mode handling
-    if (commands.pedestrianPressed) {
-        switch (checkPedestrianDirection()) {
-        case 1:    // close gate to pedestrian
-            pedestrianMode = true;
-            commands.pedestrianPressed = false;
-            setMainLoopStep(MainLoopStep::OpeningNormalStop, "Pedestrian mode closing");
-            break;
-        case 0:    // close gate completely
-            commands.pedestrianPressed = false;
-            setMainLoopStep(MainLoopStep::OpeningNormalStop, "Pedestrian mode closing complete");
-            break;
-        case -1:   // open gate to pedestrian
-            pedestrianMode = true;
-            commands.pedestrianPressed = false;
-            setMainLoopStep(MainLoopStep::Opening, "Pedestrian mode opening");
-            break;
-        }
-    }
-}
-
-void GateController::stateOpeningNormalStop()
-{
-    stopMotor();
-
-    ramp.clear();
-    torqueRetryCounter = 0;
-
-    completeOpen = lsoActivatedLatched && !moving;
-
-    if (lsoActivated && completeOpen) {
-        // LSO reached: stop and clear the torque alarm, then handle buttons below
-        motor.setRun(false);
-        motor.setSpeed(0.0f);
-        safetyActions.resetTorqueLimitIfTriggered(false, interruptedMovement(), actualDirectionOpening);
-    } else if (!lsoActivated && completeOpen) {
-        // Marked complete but LSO not reached: push with extra force
-        motor.setSpeed(static_cast<float>(adv.getSpdExtForce()));
-        motor.setTorque(adv.getTqOps());
-        motor.setDirection(Direction::Open);
-        motor.setRun(true);
-        ESP_LOGD(TAG, "[EXTRA FORCE] SPD_EXT_FORCE: %.2f", adv.getSpdExtForce());
-        safetyActions.resetTorqueLimitIfTriggered(false, interruptedMovement(), actualDirectionOpening);
+    if (pushToLimit(true)) {
         return;
     }
 
     // Wait for the motor to stop
-    while (updatePositionAndRpm(true, false) > 0) {
-        pollAndLatchInputCommands();
-        sleepMs(kPollIntervalMs);
+    if (untilStandstillAction()) {
+        return;
     }
 
-    passageLightOffAfterMotorStop();
-
-    if (!stopCountSaved) {
-        stopCountSaved = true;
-        store.saveStopCount(adv.getStopCount());
-    }
-
-    isLsoActivated();
+    standstillAction();
 
     updateAutoCloseTimer();
 
     // Auto-close
-    if (commands.autoClose && safety.closeOk() && (checkPedestrianDirection() == 0 || lsoActivated) &&
-        autoCloseTimer.elapsed(nowMs(), pub.getAutoCloseDelay()) &&
-        !commands.openPressed && !commands.latchedOpen) {
-        if (commands.pedestrianHold) {
-            const int pedDir = checkPedestrianDirection();
-            // Pedestrian held and above pedestrian position: auto-close only down to pedestrian opening
-            if (pedDir == 1) {
-                commands.latchedOsc = false;
+    if (autoCloseDue()) {
+        if (events.getLevel(Level::PedestrianHeld)) {
+            // Pedestrian held and above the pedestrian position: auto-close only down to it
+            if (checkPedestrianDirection() == 1) {
+                events.clear(Event::Osc);
                 atPedestrianPosition = false;
                 pedestrianMode = true;
-                setMainLoopStep(MainLoopStep::Closing, "Auto-close to pedestrian position (pedestrian held)");
+                goTo(MainLoopStep::Closing, "Auto-close to pedestrian position (pedestrian held)");
             }
-            // Already at pedestrian position (or below): stay there
-            return;
+            return;   // already at the pedestrian position (or below): stay there
         }
-        commands.latchedOsc = false;
-        setMainLoopStep(MainLoopStep::Closing, "Auto-close triggered");
+        events.clear(Event::Osc);
+        goTo(MainLoopStep::Closing, "Auto-close triggered");
         return;
     }
 
-    if (commands.latchedOpen || commands.openPressed) {
-        pedestrianMode = false;
-        atPedestrianPosition = false;
-        commands.latchedOpen = false;
-        commands.openPressed = false;
-
-        if (!lsoActivated) {
-            commands.latchedOsc = false;
-            if (checkPedestrianDirection() == -1 && commands.pedestrianHold) {
-                pedestrianMode = true;
-            }
-            setMainLoopStep(MainLoopStep::Opening, "Open button pressed (latched or direct)");
-        }
-        return;
-    }
-
-    if (commands.latchedClose || commands.closePressed) {
-        pedestrianMode = false;
-        atPedestrianPosition = false;
-        commands.latchedClose = false;
-        commands.closePressed = false;
-        commands.latchedOsc = false;   // close wins, drop any pending OSC
-
-        if (checkPedestrianDirection() == 1 && commands.pedestrianHold) {
-            pedestrianMode = true;
-        }
-        setMainLoopStep(MainLoopStep::Closing, "Close button pressed (latched or direct)");
-        return;
-    }
-
-    if (commands.latchedOsc) {
-        pedestrianMode = false;
-        atPedestrianPosition = false;
-        commands.latchedOsc = false;
-
-        const int pedDir = checkPedestrianDirection();
-        if ((pedDir == -1 || pedDir == 1) && commands.pedestrianHold) {
-            pedestrianMode = true;
-        }
-        setMainLoopStep(MainLoopStep::Closing, "OSC button pressed (latched)");
-        return;
-    }
-
-    if (commands.latchedPedestrian || commands.pedestrianPressed) {
-        commands.latchedPedestrian = false;
-        commands.pedestrianPressed = false;
-        commands.latchedOsc = false;
-
-        switch (checkPedestrianDirection()) {
-        case 1:  pedestrianMode = true;  setMainLoopStep(MainLoopStep::Closing, "Pedestrian mode closing"); break;
-        case 0:  pedestrianMode = false; setMainLoopStep(MainLoopStep::Closing, "Pedestrian mode closing complete"); break;
-        case -1: pedestrianMode = true;  setMainLoopStep(MainLoopStep::Opening, "Pedestrian mode opening"); break;
-        }
-        return;
-    }
-
-    updatePedestrianMode();
+    handleStopPresses(true);
 }
 
-void GateController::stateSafetyCloseAfterClosing()
+// Photocell (closing) or torque limit tripped: retry a torque alarm, then reverse or wait as set.
+void GateController::runSafetyStop(bool opening)
 {
-    stopMotor();
-    ramp.clear();
-
-    if (safety.pollTorqueLimit()) {
+    // Once the wait has started, the torque alarm is handled there (as in the old wait loop)
+    if (!waitingForSafeties && safety.isTorqueLimitTriggered()) {
         ++torqueRetryCounter;
         ESP_LOGI(TAG, "Safety retry count: %d/%d", torqueRetryCounter, adv.getTorqueRetryMaxCount());
 
         // Always perform the reset/backtrack, even on the last retry
-        safetyActions.resetTorqueLimitIfTriggered(adv.getBtAftTqLmt(), interruptedMovement(), actualDirectionOpening);
+        safetyActions.resetTorqueLimitIfTriggered(adv.getBtAftTqLmt(), interruptedMovement(), motion.getOpening());
+        events.set(Event::Tick);   // run this state again, as the old loop did, even if the alarm pin does not change
 
         if (torqueRetryCounter > adv.getTorqueRetryMaxCount()) {
             ESP_LOGI(TAG, "Safety retry max reached. Stopping further retries.");
-            setMainLoopStep(MainLoopStep::ClosingNormalStop, "Retry max reached in safety close after closing");
+            goTo(getStopStep(opening), "Retry max reached");
         }
         return;
     }
 
-    if (!adv.getWaitScDc()) {
-        if (atPedestrianPosition && commands.pedestrianHold) {
-            pedestrianMode = true;   // keep pedestrian mode for the resumed opening
+    // Setting off: reverse straight away
+    const bool wait = opening ? adv.getWaitSoDo() : adv.getWaitScDc();
+    if (!wait) {
+        // Closing from the pedestrian position with pedestrian held: keep pedestrian mode for the reopen
+        if (!opening && atPedestrianPosition && events.getLevel(Level::PedestrianHeld)) {
+            pedestrianMode = true;
         }
-        setMainLoopStep(MainLoopStep::Opening, "Safety close after closing interrupt");
-    } else if (adv.getSafetyResume()) {
-        waitForAllSafetiesOkAndLatchInputs();
-        setMainLoopStep(MainLoopStep::Closing, "Safety close after closing resume");
-    } else {
-        waitForAllSafetiesOkAndLatchInputs();
-        setMainLoopStep(MainLoopStep::ClosingNormalStop, "Safety close after closing normal stop");
+        // Pedestrian mode only when the pedestrian position lies ahead in the reverse direction;
+        // e.g. auto-close down to it from above: the reverse opens fully instead of stopping at once
+        if (pedestrianMode && checkPedestrianDirection() != (opening ? 1 : -1)) {
+            pedestrianMode = false;
+        }
+        goTo(getMoveStep(!opening), "Safety: reverse");
+        return;
     }
+
+    // Setting on: wait until all safeties are clear, then resume or stop
+    if (!allSafetiesOkAgain()) {
+        return;   // still waiting: a safety input or its timer wakes the gate
+    }
+    goTo(adv.getSafetyResume() ? getMoveStep(opening) : getStopStep(opening), "Safety clear");
 }
 
-void GateController::stateSafetyOpenAfterOpening()
+// Safety edge pressed: wait until all safeties are clear; then a new press decides, else the settings.
+void GateController::runSafetyEdgeStop(bool opening)
 {
-    stopMotor();
-    ramp.clear();
+    if (!allSafetiesOkAgain()) {
+        return;   // still waiting: a safety input or its timer wakes the gate
+    }
 
-    if (safety.pollTorqueLimit()) {
-        ++torqueRetryCounter;
-        ESP_LOGI(TAG, "Safety retry count: %d/%d", torqueRetryCounter, adv.getTorqueRetryMaxCount());
-
-        safetyActions.resetTorqueLimitIfTriggered(adv.getBtAftTqLmt(), interruptedMovement(), actualDirectionOpening);
-
-        if (torqueRetryCounter > adv.getTorqueRetryMaxCount()) {
-            ESP_LOGI(TAG, "Safety retry max reached. Stopping further retries.");
-            setMainLoopStep(MainLoopStep::OpeningNormalStop, "Retry max reached in safety open after opening");
-        }
+    // A press during the wait decides (priority: Open, Close, OSC, Pedestrian)
+    if (events.isSet(Event::Open)) {
+        atPedestrianPosition = false;
+        events.clear(Event::Open);
+        events.clear(Event::Osc);   // open wins: a kept OSC or Close would stop the opening at once
+        events.clear(Event::Close);
+        goTo(MainLoopStep::Opening, "Open button pressed after safety");
+        return;
+    }
+    if (events.isSet(Event::Close)) {
+        atPedestrianPosition = false;
+        events.clear(Event::Close);
+        events.clear(Event::Osc);   // close wins: a kept OSC would stop the closing at once
+        goTo(MainLoopStep::Closing, "Close button pressed after safety");
+        return;
+    }
+    if (events.isSet(Event::Osc)) {
+        atPedestrianPosition = false;
+        events.clear(Event::Osc);
+        goTo(MainLoopStep::Opening, "OSC button pressed after safety");
+        return;
+    }
+    if (events.isSet(Event::Pedestrian)) {
+        atPedestrianPosition = false;
+        events.clear(Event::Pedestrian);
+        moveToPedestrianPosition();
         return;
     }
 
-    if (!adv.getWaitSoDo()) {
-        setMainLoopStep(MainLoopStep::Closing, "Safety open after opening interrupt");
-    } else if (adv.getSafetyResume()) {
-        waitForAllSafetiesOkAndLatchInputs();
-        setMainLoopStep(MainLoopStep::Opening, "Safety open after opening resume");
+    // No press: reverse, or resume / stop as set
+    const bool wait = opening ? adv.getWaitSocDo() : adv.getWaitSocDc();
+    if (!wait) {
+        goTo(getMoveStep(!opening), "Safety edge: reverse");
     } else {
-        waitForAllSafetiesOkAndLatchInputs();
-        setMainLoopStep(MainLoopStep::OpeningNormalStop, "Safety open after opening normal stop");
-    }
-}
-
-void GateController::stateSafetyOpenCloseAfterClosing()
-{
-    stopMotor(true);
-    ramp.clear();
-
-    waitForAllSafetiesOkAndLatchInputs();
-
-    // Latched commands first
-    if (commands.latchedOpen || commands.openPressed) {
-        atPedestrianPosition = false;
-        commands.latchedOpen = false;
-        commands.openPressed = false;
-        setMainLoopStep(MainLoopStep::Opening, "Open button pressed after safety");
-        return;
-    }
-    if (commands.latchedClose || commands.closePressed) {
-        atPedestrianPosition = false;
-        commands.latchedClose = false;
-        commands.closePressed = false;
-        setMainLoopStep(MainLoopStep::Closing, "Close button pressed after safety");
-        return;
-    }
-    if (commands.latchedOsc) {
-        atPedestrianPosition = false;
-        commands.latchedOsc = false;
-        setMainLoopStep(MainLoopStep::Opening, "OSC button pressed after safety");
-        return;
-    }
-    if (commands.latchedPedestrian || commands.pedestrianPressed) {
-        atPedestrianPosition = false;
-        commands.latchedPedestrian = false;
-        commands.pedestrianPressed = false;
-        switch (checkPedestrianDirection()) {
-        case 1:  pedestrianMode = true;  setMainLoopStep(MainLoopStep::Closing, "Pedestrian mode closing after safety"); break;
-        case 0:  pedestrianMode = false; setMainLoopStep(MainLoopStep::Closing, "Pedestrian mode closing complete after safety"); break;
-        case -1: pedestrianMode = true;  setMainLoopStep(MainLoopStep::Opening, "Pedestrian mode opening after safety"); break;
-        }
-        return;
-    }
-
-    // No command latched: resume as configured
-    if (!adv.getWaitSocDc()) {
-        setMainLoopStep(MainLoopStep::Opening, "Safety open close after closing interrupt");
-    } else if (adv.getSafetyResume()) {
-        setMainLoopStep(MainLoopStep::Closing, "Safety open close after closing resume");
-    } else {
-        setMainLoopStep(MainLoopStep::ClosingNormalStop, "Safety open close after closing normal stop");
-    }
-}
-
-void GateController::stateSafetyOpenCloseAfterOpening()
-{
-    stopMotor(true);
-    ramp.clear();
-
-    waitForAllSafetiesOkAndLatchInputs();
-
-    // Latched commands first
-    if (commands.latchedOpen || commands.openPressed) {
-        atPedestrianPosition = false;
-        commands.latchedOpen = false;
-        commands.openPressed = false;
-        setMainLoopStep(MainLoopStep::Opening, "Open button pressed after safety");
-        return;
-    }
-    if (commands.latchedClose || commands.closePressed) {
-        atPedestrianPosition = false;
-        commands.latchedClose = false;
-        commands.closePressed = false;
-        setMainLoopStep(MainLoopStep::Closing, "Close button pressed after safety");
-        return;
-    }
-    if (commands.latchedOsc) {
-        atPedestrianPosition = false;
-        commands.latchedOsc = false;
-        setMainLoopStep(MainLoopStep::Opening, "OSC button pressed after safety");
-        return;
-    }
-    if (commands.latchedPedestrian || commands.pedestrianPressed) {
-        atPedestrianPosition = false;
-        commands.latchedPedestrian = false;
-        commands.pedestrianPressed = false;
-        switch (checkPedestrianDirection()) {
-        case 1:  pedestrianMode = true;  setMainLoopStep(MainLoopStep::Closing, "Pedestrian mode closing after safety"); break;
-        case 0:  pedestrianMode = false; setMainLoopStep(MainLoopStep::Closing, "Pedestrian mode closing complete after safety"); break;
-        case -1: pedestrianMode = true;  setMainLoopStep(MainLoopStep::Opening, "Pedestrian mode opening after safety"); break;
-        }
-        return;
-    }
-
-    // No command latched: resume as configured
-    if (!adv.getWaitSocDo()) {
-        setMainLoopStep(MainLoopStep::Closing, "Safety open close after opening interrupt");
-    } else if (adv.getSafetyResume()) {
-        setMainLoopStep(MainLoopStep::Opening, "Safety open close after opening resume");
-    } else {
-        setMainLoopStep(MainLoopStep::OpeningNormalStop, "Safety open close after opening normal stop");
+        goTo(adv.getSafetyResume() ? getMoveStep(opening) : getStopStep(opening), "Safety edge clear");
     }
 }
 
@@ -837,30 +741,33 @@ void GateController::startMotor(Direction direction)
     lsoActivatedLatched = false;
 
     // 1. Do nothing if already moving
-    if (moving) {
+    if (motion.getMoving()) {
         return;
     }
 
-    ramp.clear();   // every movement starts from a clean ramp
-    trace.reset();
-
-    loggedLowSpeedClosing = false;
-    loggedLowSpeedOpening = false;
-
-    // 3. Passage light on
-    if (!outputs.isPassageLightOn()) {
-        outputs.passageLightOn();
-    }
-
-    // 4. Unlock if needed
-    if (outputs.isLocked()) {
-        ESP_LOGI(TAG, "[StartMotor] Lock is engaged, unlocking...");
-
-        const bool preWarning = secondsSince(lastStopMs) > adv.getGateIdleLockTimeoutSeconds() || justClosed;
-        outputs.disengageLock(preWarning ? pub.getBeaconPreWarningTime() * 1000 : 0);
+    // 2. Light on, unlock if needed: a fresh unlock starts the beacon pre-warning.
+    //    Does not block: a step that waits starts startTimer and returns;
+    //    when it runs out the state calls startMotor() again and it goes on with the next step.
+    if (lightOnAndUnlock()) {
+        const bool preWarning = lockTimer.isDue() || justClosed;
         if (preWarning) {
             justClosed = false;
         }
+        startStep = StartStep::PreWarning;
+        const int preWarningMs = preWarning ? pub.getBeaconPreWarningTime() * 1000 : 0;
+        if (preWarningMs > 0) {
+            startTimer.start(static_cast<uint32_t>(preWarningMs));
+            return;
+        }
+    }
+
+    // 3. Pre-warning or unlock movement still busy
+    if (startTimer.isRunning()) {
+        return;
+    }
+
+    if (startStep == StartStep::PreWarning) {
+        startStep = StartStep::UnlockMove;
 
         // Unlock movement: briefly drive in the close direction to free the solenoid
         if (direction == Direction::Open && adv.getSolenoidMagnet()) {
@@ -869,42 +776,55 @@ void GateController::startMotor(Direction direction)
             motor.setTorque(adv.getTqOps());
             motor.setDirection(Direction::Close);
             motor.setRun(true);
-            publishStatus();   // new: keep the Modbus status current during the wait
-            sleepMs(adv.getUnlckMoveTime());
+            startTimer.start(static_cast<uint32_t>(adv.getUnlckMoveTime()));
+            return;
         }
     }
+    startStep = StartStep::Idle;
 
-    // 5. Requested direction
-    motor.setDirection(direction);
-
-    // 6. Start the motor
-    setMotorSpeed();
-    motor.setRun(true);
+    // 4. Start the movement with the speed profile of this state
+    Motion::Profile profile = Motion::Profile::Slow;
+    switch (step) {
+    case MainLoopStep::Teach:   profile = Motion::Profile::Teach; break;
+    case MainLoopStep::Opening: profile = Motion::Profile::Opening; break;
+    case MainLoopStep::Closing: profile = Motion::Profile::Closing; break;
+    default: break;
+    }
+    motion.setOpenPosition(teach.getPosO());
+    motion.start(direction, profile, pedestrianMode ? pedestrianPulses() : Motion::kNoTarget);
     ESP_LOGI(TAG, "Motor started.");
 
-    // 7. State and timestamps
-    lastStartMs = nowMs();
-    moving = true;
+    // 5. Timers
+    lockTimer.stop();
+    lightTimer.stop();
+    maxRunTimer.start(static_cast<uint32_t>(adv.getMaxRunTime()) * 1000);
 }
 
 void GateController::stopMotor(bool forceStop)
 {
-    // Always drop the ramp, even when not moving.
-    ramp.clear();
+    // A start still busy (pre-warning or unlock movement) is cancelled; it counts as a stop.
+    const bool wasStarting = startStep != StartStep::Idle;
+    if (wasStarting) {
+        startTimer.stop();
+        startStep = StartStep::Idle;
+        motor.setRun(false);   // ends the unlock movement
+        outputs.engageLock();  // this start released the lock: lock again, so the next start does the unlock move again
+        ESP_LOGI(TAG, "Start cancelled before the motor ran.");
+    }
 
-    if (!moving) {
+    // Always drops the ramp and the beat, even when not moving.
+    const bool wasMoving = motion.getMoving() || wasStarting;
+    motion.stop(forceStop);
+
+    if (!wasMoving) {
         return;
     }
 
-    motor.setRun(false);
-    motor.setSpeed(0.0f);
-    motor.setTorque(adv.getTqSfty());
-    lastStopMs = nowMs();
-    autoCloseTimer.reset(lastStopMs);
-    moving = false;
+    maxRunTimer.stop();
+    startIdleTimers();
+    autoCloseTimer.start(static_cast<uint32_t>(pub.getAutoCloseDelay()) * 1000);
 
     if (forceStop) {
-        motor.toggleDirection();
         ESP_LOGI(TAG, "Force stop executed");
     } else {
         ESP_LOGI(TAG, "Normal stop executed");
@@ -914,151 +834,47 @@ void GateController::stopMotor(bool forceStop)
 // Movement took longer than the max run time: restart the state machine (skip re-homing).
 void GateController::checkMaxRunTimeExceeded()
 {
-    if (moving && secondsSince(lastStartMs) > adv.getMaxRunTime()) {
+    if (motion.getMoving() && maxRunTimer.isDue()) {
         ESP_LOGI(TAG, "[DEBUG] Max run time reached, requesting restart (no recursive EntryPoint call)");
         restartRequested = true;
         skipHomingOnNextEntry = true;
     }
 }
 
-void GateController::setMotorSpeed()
-{
-    switch (step) {
-    case MainLoopStep::Teach:
-        // Teach / homing: slow teach speed and the low safety torque.
-        motor.setSpeed(static_cast<float>(adv.getSpdTch()));
-        motor.setTorque(adv.getTqSfty());
-        break;
-
-    case MainLoopStep::Opening:
-        // Near the end (APP_O pulses before fully open, or before the pedestrian position): slow down.
-        // Otherwise: ramp up to the fast opening speed.
-        if (position >= teach.getPosO() - adv.getAppOPulses() ||
-            (pedestrianMode && position >= pedestrianPulses() - adv.getAppOPulses())) {
-            if (!loggedLowSpeedOpening) {
-                loggedLowSpeedOpening = true;
-                ESP_LOGI(TAG, "[SPEED] Opening low speed activated: counterTotal=%lld, APP_O_Pulses=%d, POS_O=%lld",
-                         static_cast<long long>(position), adv.getAppOPulses(),
-                         static_cast<long long>(teach.getPosO()));
-            }
-            ramp.tryStartDown(adv.getSpdLoO(), adv.getDecO());
-        } else {
-            ramp.tryStartUp(adv.getSpdHiO(), adv.getAccO());
-        }
-        motor.setTorque(adv.getTqOps());   // opening always uses normal torque
-        break;
-
-    case MainLoopStep::Closing:
-        // Near the end (APP_C pulses before fully closed, or before the pedestrian position): slow down.
-        // Otherwise: ramp up to the fast closing speed.
-        if (position <= adv.getAppCPulses() ||
-            (pedestrianMode && position <= pedestrianPulses() + adv.getAppCPulses())) {
-            if (!loggedLowSpeedClosing) {
-                loggedLowSpeedClosing = true;
-                ESP_LOGI(TAG, "[SPEED] Closing low speed activated: counterTotal=%lld, APP_C_Pulses=%d",
-                         static_cast<long long>(position), adv.getAppCPulses());
-            }
-            ramp.tryStartDown(adv.getSpdLoC(), adv.getDecC());
-        } else {
-            ramp.tryStartUp(adv.getSpdHiC(), adv.getAccC());
-        }
-
-        // Torque safety zone near closed (between TQ_STFY_ZONE_STOP and _STRT): low torque, so the gate pushes softly.
-        if (position <= adv.getTqSftyZoneStrtPulses() && position >= adv.getTqSftyZoneStopPulses()) {
-            if (lastMotorSpeedStep != MainLoopStep::Closing) {
-                // The close starts inside the zone: normal torque for 1.5 s to get the gate moving.
-                motor.setTorque(adv.getTqOps());
-                safetyZoneStartMs = nowMs();   // sftyZoneStopWatch.Restart()
-            } else if (safetyZoneStartMs >= 0 && nowMs() - safetyZoneStartMs <= 1500) {
-                // Still within those 1.5 s: keep normal torque.
-                motor.setTorque(adv.getTqOps());
-            } else {
-                // Entered the zone while moving, or the 1.5 s are over: low safety torque.
-                motor.setTorque(adv.getTqSfty());
-                safetyZoneStartMs = -1;        // Stop() + Reset()
-            }
-        } else {
-            motor.setTorque(adv.getTqOps());   // outside the zone: normal torque
-        }
-        break;
-
-    default:
-        // Any other step: fixed slow speed and the low safety torque.
-        motor.setSpeed(0.41176f);
-        motor.setTorque(adv.getTqSfty());
-        break;
-    }
-
-    lastMotorSpeedStep = step;   // lets the next call see whether a close just started
-}
-
 int GateController::updatePositionAndRpm(bool updateRpm, bool updatePosition)
 {
-    // Created on first use, like the C# null check (quadrature: Hall A + B, else Hall A only).
-    if (!counter.isStarted()) {
-        counter.begin(adv.getUseQuadratureEncoder());
-    }
-
-    // pulseCounter.Reset(): read the count and set it back to 0.
-    const int32_t actualCount = counter.takeCount();
-
-    const int64_t now = nowMs();
-    if (updateRpm) {
-        const int64_t dtMs = now - lastUpdateMs;
-        if (dtMs > 0) {
-            const float rotationsPerMs = static_cast<float>(actualCount) / adv.getEncPpr() / static_cast<float>(dtMs);
-            rpm = std::fabs(rotationsPerMs * 60.0f * 1000.0f);
-        }
-    }
-    lastUpdateMs = now;
-
-    if (updatePosition) {
-        if (adv.getUseQuadratureEncoder()) {
-            // Signed count: positive = opening, negative = closing.
-            const int64_t delta = adv.getInvertEncoderCount() ? -actualCount : actualCount;
-            position += delta;
-
-            // Keep the direction in sync (no feedback pin in quadrature mode).
-            if (delta > 0) {
-                actualDirectionOpening = true;
-            } else if (delta < 0) {
-                actualDirectionOpening = false;
-            }
-        } else {
-            // Single pulse: direction comes from the feedback pin.
-            const bool effectiveDirection = actualDirectionOpening ^ adv.getInvertEncoderCount();
-            if (!effectiveDirection) {
-                position += actualCount;
-            } else {
-                position -= actualCount;
-            }
-        }
-    }
-
-    if (pedestrianMode) {
-        const int64_t distanceToPedes = position - pedestrianPulses();
-        if (step == MainLoopStep::Closing && distanceToPedes <= 0) {
-            pedestrianMode = false;
-            atPedestrianPosition = true;
-            setMainLoopStep(MainLoopStep::ClosingNormalStop, "Pedestrian mode closing reached");
-        } else if (step == MainLoopStep::Opening && distanceToPedes >= 0) {
-            pedestrianMode = false;
-            atPedestrianPosition = true;
-            setMainLoopStep(MainLoopStep::OpeningNormalStop, "Pedestrian mode opening reached");
-        }
-    }
-
+    const int rpm = motion.readEncoder(updateRpm, updatePosition);
+    stopAtPedestrianPosition();
     checkMaxRunTimeExceeded();
-    return static_cast<int>(rpm);
+    return rpm;
+}
+
+// Opening or Closing in pedestrian mode and the pedestrian position is reached: stop there.
+bool GateController::stopAtPedestrianPosition()
+{
+    if (!pedestrianMode) {
+        return false;
+    }
+    const int64_t distanceToPedes = motion.getPosition() - pedestrianPulses();
+    const bool reached = (step == MainLoopStep::Closing && distanceToPedes <= 0) ||
+                         (step == MainLoopStep::Opening && distanceToPedes >= 0);
+    if (!reached) {
+        return false;
+    }
+    pedestrianMode = false;
+    atPedestrianPosition = true;
+    goTo(step == MainLoopStep::Opening ? MainLoopStep::OpeningNormalStop : MainLoopStep::ClosingNormalStop,
+         "Pedestrian position reached");
+    return true;
 }
 
 bool GateController::isLsoActivated()
 {
-    const bool activated = io.isHigh(Input::Lso);
+    const bool activated = events.getLevel(Level::Lso);
     if (activated) {
         lsoActivatedLatched = true;
         if (teach.getPosO() > 0) {
-            position = teach.getPosO();
+            motion.setPosition(teach.getPosO());
         }
     }
     return lsoActivated = activated;
@@ -1066,10 +882,10 @@ bool GateController::isLsoActivated()
 
 bool GateController::isLscActivated()
 {
-    const bool activated = io.isHigh(Input::Lsc);
+    const bool activated = events.getLevel(Level::Lsc);
     if (activated) {
         lscActivatedLatched = true;
-        position = 0;
+        motion.setPosition(0);
     }
     return lscActivated = activated;
 }
@@ -1083,7 +899,7 @@ int64_t GateController::pedestrianPulses() const
 // 1 = close to the pedestrian position, -1 = open to it, 0 = already there (within the margin).
 int GateController::checkPedestrianDirection() const
 {
-    const int64_t distanceToPedes = position - pedestrianPulses();
+    const int64_t distanceToPedes = motion.getPosition() - pedestrianPulses();
     const double margin = adv.getPedesPosMarginPulses();
 
     if (distanceToPedes > 0 && distanceToPedes - margin > 0) {
@@ -1099,40 +915,40 @@ int GateController::checkPedestrianDirection() const
 bool GateController::checkPedestrianZone() const
 {
     const double upperBound = pedestrianPulses() + adv.getPedesPosMarginPulses();
+    const int64_t position = motion.getPosition();
     return position >= 0 && position <= upperBound;
-}
-
-bool GateController::isInPedestrianArea() const
-{
-    const int64_t distance = position - pedestrianPulses();
-    const double margin = adv.getPedesPosMarginPulses();
-    return distance >= -margin && distance <= margin;
 }
 
 void GateController::updatePedestrianMode()
 {
-    if (isInPedestrianArea()) {
+    if (checkPedestrianDirection() == 0) {   // at the pedestrian position (within the margin)
         pedestrianMode = false;
-    } else if (commands.pedestrianHold) {
+    } else if (events.getLevel(Level::PedestrianHeld)) {
         pedestrianMode = true;
+    }
+}
+
+// Pedestrian press: go to the pedestrian position, or close fully when already there.
+void GateController::moveToPedestrianPosition()
+{
+    switch (checkPedestrianDirection()) {
+    case 1:  pedestrianMode = true;  goTo(MainLoopStep::Closing, "Pedestrian mode closing"); break;
+    case 0:  pedestrianMode = false; goTo(MainLoopStep::Closing, "Pedestrian mode closing complete"); break;
+    case -1: pedestrianMode = true;  goTo(MainLoopStep::Opening, "Pedestrian mode opening"); break;
     }
 }
 
 void GateController::pollSafetyInputs()
 {
-    safety.pollPhotocell();
     safety.pollSafetyEdge();
-    safetyActions.resetTorqueLimitIfTriggered(true, interruptedMovement(), actualDirectionOpening);   // no-op when not triggered
-    safety.pollTorqueLimit();
+    safetyActions.resetTorqueLimitIfTriggered(true, interruptedMovement(), motion.getOpening());   // no-op when not triggered
 }
 
 // False when a safety tripped and was waited out (the motor is restarted in `direction`).
 bool GateController::ensureSafetyAndResume(Direction direction)
 {
     // Status check only: no torque recovery while the motor may still be moving.
-    safety.pollPhotocell();
     safety.pollSafetyEdge();
-    safety.pollTorqueLimit();
 
     if (safety.allOk()) {
         return true;
@@ -1149,64 +965,82 @@ bool GateController::ensureSafetyAndResume(Direction direction)
     return false;
 }
 
-void GateController::waitForAllSafetiesOkAndLatchInputs()
+// Start the safety wait: from now on only presses made during the wait count.
+void GateController::startSafetyWait()
 {
-    commands.clearLatches();
-
-    // Initial poll
-    commands.pollOsc();
-    commands.pollOpen();
-    commands.pollClose();
-    commands.pollPedestrian();
-
-    while (!safety.allOk()) {
-        sleepMs(kPollIntervalMs);
-        pollAndLatchInputCommands();   // keep latching buttons and remote commands
-        pollSafetyInputs();
-    }
+    waitingForSafeties = true;
+    // Pedestrian is kept: Closing sets it itself when the photocell trips in the pedestrian zone (back to that position after the wait)
+    events.clearMask(kStatePresses & ~Events::bit(Event::Pedestrian));
+    commands.update();
 }
 
-void GateController::pollAndLatchInputCommands()
+bool GateController::allSafetiesOkAgain()
 {
-    commands.pollOsc();
-    if (commands.pollOpen()) {
-        commands.latchedOpen = true;
+    if (!waitingForSafeties) {
+        startSafetyWait();    // first call: the wait starts here
+    } else {
+        // Edge read at the top of this pass, photocell and torque are live: only reset a torque alarm (with backtrack)
+        safetyActions.resetTorqueLimitIfTriggered(true, interruptedMovement(), motion.getOpening());
     }
-    if (commands.pollClose()) {
-        commands.latchedClose = true;
-    }
-    commands.pollPedestrian();
-    if (commands.pedestrianPressed) {
-        commands.latchedPedestrian = true;
-    }
-
-    drainCommands();   // was PollRemoteCommands()
-    updateAutoCloseTimer();
-    publishStatus();
+    return safety.allOk();
 }
 
 void GateController::updateAutoCloseTimer()
 {
-    const bool pedestrianBlocked = commands.pedestrianHold &&
+    const bool pedestrianBlocked = events.getLevel(Level::PedestrianHeld) &&
         (step == MainLoopStep::ClosingNormalStop || checkPedestrianDirection() == 0);
-    const bool blocked = !safety.closeOk() || commands.openPressed ||
-        commands.latchedOpen || pedestrianBlocked;
-    autoCloseTimer.update(commands.autoClose, blocked, nowMs());
-}
-
-// Lock after the idle timeout, or straight away when fully closed.
-void GateController::engageLockAfterMotorStop()
-{
-    if ((secondsSince(lastStopMs) > adv.getGateIdleLockTimeoutSeconds() && !moving) ||
-        (step == MainLoopStep::ClosingNormalStop && completeClose)) {
-        outputs.engageLock();
+    const bool blocked = !safety.closeOk() || events.getLevel(Level::OpenHeld) ||
+        events.isSet(Event::Open) || pedestrianBlocked;
+    if (!commands.autoClose || blocked) {
+        autoCloseTimer.stop();   // counts again from the start once it is free
+    } else if (!autoCloseTimer.isRunning() && !autoCloseTimer.isDue()) {
+        autoCloseTimer.start(static_cast<uint32_t>(pub.getAutoCloseDelay()) * 1000);
     }
 }
 
-void GateController::passageLightOffAfterMotorStop()
+void GateController::startIdleTimers()
 {
-    if (outputs.isPassageLightOn() && !moving &&
-        (secondsSince(lastStopMs) > pub.getPassageLightDelay() || completeClose)) {
+    lockTimer.start(static_cast<uint32_t>(adv.getGateIdleLockTimeoutSeconds()) * 1000);
+    lightTimer.start(static_cast<uint32_t>(pub.getPassageLightDelay()) * 1000);
+}
+
+// Lock after the idle timeout, or straight away when fully closed.
+bool GateController::holdLockAndLight() const
+{
+    // Motor still running out after a stop, waiting for the safeties, or a start busy (pre-warning, unlock movement)
+    // (the run-out timer is due between firing and the next check)
+    return untilStandstillTimer.isRunning() || untilStandstillTimer.isDue() || waitingForSafeties ||
+           startStep != StartStep::Idle;
+}
+
+// Before a start: light on, and release the lock when it is locked (the beacon goes on with it).
+bool GateController::lightOnAndUnlock()
+{
+    if (!outputs.isPassageLightOn()) {
+        outputs.passageLightOn();
+    }
+    if (startStep != StartStep::Idle || !outputs.isLocked()) {
+        return false;
+    }
+    ESP_LOGI(TAG, "[StartMotor] Lock is engaged, unlocking...");
+    outputs.disengageLock();
+    return true;
+}
+
+// After a stop: lock once the gate stood still long enough, light off after its delay
+// (both right away when fully closed).
+void GateController::updateLockAndLight()
+{
+    if (holdLockAndLight()) {
+        return;
+    }
+    if (!outputs.isLocked() &&
+        ((lockTimer.isDue() && !motion.getMoving()) ||
+         (step == MainLoopStep::ClosingNormalStop && completeClose))) {
+        outputs.engageLock();
+    }
+    if (outputs.isPassageLightOn() && !motion.getMoving() &&
+        (lightTimer.isDue() || completeClose)) {
         outputs.passageLightOff();
     }
 }

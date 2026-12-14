@@ -180,8 +180,8 @@ static bool parseValue(const std::string& text, bool& value)
 
 // How a setting is shown on the form.
 enum class FieldKind {
-    Number,         // number input (was EmitField); min/max/step are its attributes, none when min is null
-    NumberInRange,  // like Number, and a value outside min..max is ignored
+    Number,         // number input (was EmitField); min/max/step are its attributes, none when min is null;
+                    // a value outside min..max is ignored (the browser checks too, a crafted POST does not)
     Check,          // checkbox, not sent when unchecked (was EmitCheckOn)
     CheckHidden,    // checkbox with a hidden "0" in front, so it is always sent (was EmitCheckHidden)
 };
@@ -204,7 +204,7 @@ static constexpr FormField<PublicValues> kPublicFields[] = {
     { "PedestrianModeDistance (m):", "PedestrianModeDistance", FieldKind::Number, &PublicValues::pedestrianModeDistance, "0", "6", "0.01" },
     { "PassageLightDelay (s):", "PassageLightDelay", FieldKind::Number, &PublicValues::passageLightDelay, "0", "300", "0" },
     { "BeaconPreWaringTime (s):", "BeaconPreWaringTime", FieldKind::Number, &PublicValues::beaconPreWarningTime, "0", "5", "0" },
-    { "ModbusAddress (1-247):", "ModbusAddress", FieldKind::NumberInRange, &PublicValues::modbusAddress, "1", "247", "1" },
+    { "ModbusAddress (1-247):", "ModbusAddress", FieldKind::Number, &PublicValues::modbusAddress, "1", "247", "1" },
     { "Enable captive-portal redirect:", "AutoRedirectEnabled", FieldKind::CheckHidden, &PublicValues::autoRedirectEnabled },
 };
 
@@ -229,8 +229,8 @@ static constexpr FormField<AdvancedValues> kAdvancedFields[] = {
     { "IdleLockTimeout (s)", "GateIdleLockTimeoutSeconds", FieldKind::Number, &AdvancedValues::gateIdleLockTimeoutSeconds, "0", "500", "1" },
     { "PulsesPerMeter", "PulsesPerMeter", FieldKind::Number, &AdvancedValues::pulsesPerMeter },
     { "EncPulsesPerRotation", "EncoderPulsesPerRotation", FieldKind::Number, &AdvancedValues::encPpr, "1", "100", "1.0" },
-    { "OpsLimt (s)", "OpsLimt", FieldKind::Number, &AdvancedValues::maxRunTime },
-    { "SafetyWaitTime (s)", "SafetyWaitTime", FieldKind::Number, &AdvancedValues::safetyEdgeWaitTime },
+    { "OpsLimt (s)", "OpsLimt", FieldKind::Number, &AdvancedValues::maxRunTime, "1", "3600", "1" },
+    { "SafetyWaitTime (s)", "SafetyWaitTime", FieldKind::Number, &AdvancedValues::safetyEdgeWaitTime, "0", "600", "1" },
     { "SPD_TCH", "SPD_TCH", FieldKind::Number, &AdvancedValues::spdTch, "0", "1", "0.01" },
     { "SPD_EXT_FORCE", "SPD_EXT_FORCE", FieldKind::Number, &AdvancedValues::spdExtForce, "0", "1", "0.01" },
     { "UNLCK_MOVE_TIME (ms)", "UNLCK_MOVE_TIME", FieldKind::Number, &AdvancedValues::unlckMoveTime, "0", "500", "1" },
@@ -360,7 +360,7 @@ void pages::writeAdvancedPage(const PartSink& s, const AdvancedSettings& adv)
     s("</script></body></html>");
 }
 
-// Parse one form value into its setting; a NumberInRange value outside min..max is ignored.
+// Parse one form value into its setting; a number outside min..max is ignored.
 // false when the value is not a valid number (the setting keeps its value).
 template <typename Values>
 static bool readField(const FormField<Values>& f, const std::string& text, Values& v)
@@ -370,7 +370,7 @@ static bool readField(const FormField<Values>& f, const std::string& text, Value
         if (!parseValue(text, value)) {
             return false;
         }
-        if (f.kind != FieldKind::NumberInRange || (value >= strtod(f.min, nullptr) && value <= strtod(f.max, nullptr))) {
+        if (f.min == nullptr || (value >= strtod(f.min, nullptr) && value <= strtod(f.max, nullptr))) {
             v.*setting = value;
         }
         return true;

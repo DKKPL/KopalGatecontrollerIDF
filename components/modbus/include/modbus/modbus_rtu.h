@@ -5,11 +5,13 @@
 #include <cstdint>
 
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
 
 #include "modbus/modbus_registers.h"
 
 class GateController;
+class Events;
 class Io;
 class PublicSettings;
 class AdvancedSettings;
@@ -22,9 +24,9 @@ struct GateStatus;
 class ModbusSlave {
 public:
     /**
-     * @brief Gate, inputs and settings are created in main.cpp and must outlive the slave.
+     * @brief Gate, inputs, input latches and settings are created in main.cpp and must outlive the slave.
      */
-    ModbusSlave(GateController& gate, const Io& io, PublicSettings& pub,
+    ModbusSlave(GateController& gate, const Io& io, const Events& events, PublicSettings& pub,
                 AdvancedSettings& adv, ConfigStorage& store);
 
     /**
@@ -57,32 +59,34 @@ private:
      */
     void run();
     /**
-     * @brief Collect one request: wait up to 10 ms for a first byte, then read for 40 ms
-     *        (was ModbusReceiveFrame).
-     * @return number of bytes in buf, 0 when nothing came
+     * @brief Sleep until a request arrives; it ends when the line is quiet for 4 characters
+     *        (UART RX timeout) (was ModbusReceiveFrame).
+     * @return number of bytes in buf, 0 when the request was garbled or too long
      */
     int receiveFrame(uint8_t* buf, int size);
 
     /**
-     * @brief FC01: coils 1-9 always read 0 (was ModbusHandleReadCoils).
+     * @brief FC01: coils 1-9 always read 0; FC02: input registers 1-22 as bits
+     *        (was ModbusHandleReadCoils and ModbusHandleReadDiscreteInputs).
      */
-    void handleReadCoils(const uint8_t* req, int reqLen);
+    void handleReadBits(const uint8_t* req, int reqLen);
     /**
-     * @brief FC02: input registers 1-22 as bits (was ModbusHandleReadDiscreteInputs).
+     * @brief FC03: holding registers; FC04: input registers (LEDs, identification, settings, CLI status)
+     *        (was ModbusHandleReadHoldingRegisters and ModbusHandleReadInputRegisters).
      */
-    void handleReadDiscreteInputs(const uint8_t* req, int reqLen);
-    /**
-     * @brief FC03: read back what FC06 writes, plus identification (was ModbusHandleReadHoldingRegisters).
-     */
-    void handleReadHoldingRegisters(const uint8_t* req, int reqLen);
-    /**
-     * @brief FC04: LEDs, identification, settings, CLI status (was ModbusHandleReadInputRegisters).
-     */
-    void handleReadInputRegisters(const uint8_t* req, int reqLen);
+    void handleReadRegisters(const uint8_t* req, int reqLen);
     /**
      * @brief FC05: coils 1-4 and 9 press a button on the gate (was ModbusHandleWriteSingleCoil).
      */
     void handleWriteSingleCoil(const uint8_t* req, int reqLen);
+    /**
+     * @brief FC15: like FC05 for several coils; every bit 1 presses that button.
+     */
+    void handleWriteMultipleCoils(const uint8_t* req, int reqLen);
+    /**
+     * @brief Press the button of one coil (1-4, 9); reserved coils 5-8 are ignored.
+     */
+    void pressCoil(int coil);
     /**
      * @brief FC06: test register, public settings, CLI command (was ModbusHandleWriteSingleRegister).
      */
@@ -99,6 +103,11 @@ private:
      * @return 0-65535, or -1 when the register is not in the mapping
      */
     int readHoldingRegister(int addr);
+    /**
+     * @brief Value of a register that FC03 and FC04 read the same: identification 101-111, settings 120-126.
+     * @return 0-65535, or -1 when the register is not one of them
+     */
+    int readSharedRegister(int addr);
 
     /**
      * @brief Run the CLI command queued through register 200, if any (was ProcessModbusCli).
@@ -110,7 +119,7 @@ private:
     void cliExecute(modbus::CliCode code);
 
     /**
-     * @brief Send a response with DE high, then listen again (was ModbusSend).
+     * @brief Send a response and wait until the last bit is out, then listen again (was ModbusSend).
      */
     void send(const uint8_t* data, int length);
     /**
@@ -134,6 +143,7 @@ private:
     // Gate, inputs and settings (owned by main.cpp)
     GateController& gate;
     const Io& io;
+    const Events& events;   ///< input levels for registers 1-11 and 18 (read only)
     PublicSettings& pub;
     AdvancedSettings& adv;
     ConfigStorage& store;
@@ -150,6 +160,7 @@ private:
 
     // Runtime
     TaskHandle_t task = nullptr;
+    QueueHandle_t uartEvents = nullptr;             ///< UART driver events: data, RX timeout, errors
     bool active = false;                            ///< the port is open
     uint8_t respBuf[kRespBufSize] = {};
     uint8_t rxBuf[kRxBufSize] = {};

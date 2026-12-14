@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <functional>
 
+#include "signals/signals.h"
+
 class Io;
 class Motor;
 class AdvancedSettings;
@@ -26,9 +28,9 @@ enum class Interrupted : uint8_t {
 class SafetyMonitor {
 public:
     /**
-     * @brief io: where the inputs are read. adv: settings (safety-edge wait time).
+     * @brief events: the safety levels (set by Io), and Event::Timer for the edge wait. adv: settings.
      */
-    SafetyMonitor(const Io& io, const AdvancedSettings& adv);
+    SafetyMonitor(Events& events, const AdvancedSettings& adv);
 
     /**
      * @brief True when the gate may close: photocell and torque limit are clear (was SF_C).
@@ -48,25 +50,17 @@ public:
     bool allOk() const;
 
     /**
-     * @brief Read the photocell now; true when the beam is blocked (was IsPhotoCellTriggered).
-     */
-    bool pollPhotocell();
-    /**
-     * @brief Read the motor driver's torque alarm now; true when it is on (was IsTorqueLimitTriggered).
-     */
-    bool pollTorqueLimit();
-    /**
      * @brief Read the safety edge now; true when pressed, and it stays true until the edge has been
      *        released for SafetyEdgeWaitTime seconds (was IsSafetyEdgeTriggered).
      */
     bool pollSafetyEdge();
 
     /**
-     * @brief Result of the last pollPhotocell().
+     * @brief True while the photocell beam is blocked (read live; was IsPhotoCellTriggered).
      */
     bool isPhotocellTriggered() const;
     /**
-     * @brief Result of the last pollTorqueLimit().
+     * @brief True while the motor driver's torque alarm is on (read live; was IsTorqueLimitTriggered).
      */
     bool isTorqueLimitTriggered() const;
     /**
@@ -75,21 +69,10 @@ public:
     bool isSafetyEdgeTriggered() const;
 
 private:
-    /**
-     * @brief Start timing how long the safety edge has been released (if not timing yet).
-     */
-    void startEdgeClearTimer();
-    /**
-     * @brief Stop timing.
-     */
-    void stopEdgeClearTimer();
-
-    const Io& io;
+    const Events& events;
     const AdvancedSettings& adv;
     bool safetyEdgeTriggered = false;
-    bool photocellTriggered = false;
-    bool torqueLimitTriggered = false;
-    int64_t edgeOkSinceMs = -1;  ///< when the edge was released; -1 = not timing
+    EventTimer edgeClearTimer;   ///< runs while the released edge waits SafetyEdgeWaitTime
 };
 
 /**

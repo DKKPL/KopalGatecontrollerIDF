@@ -2,13 +2,15 @@
 
 #include "config/advanced_settings.h"
 #include "esp_log.h"
+#include "signals/signals.h"
 #include "hal_io/hal_io.h"
 #include "hal_motor/hal_motor.h"
 #include "motor_control/time_util.h"
 
 static const char* TAG = "safety";
 
-SafetyMonitor::SafetyMonitor(const Io& io, const AdvancedSettings& adv) : io(io), adv(adv)
+SafetyMonitor::SafetyMonitor(Events& events, const AdvancedSettings& adv)
+    : events(events), adv(adv), edgeClearTimer(events)
 {
 }
 
@@ -19,12 +21,12 @@ SafetyActions::SafetyActions(Motor& motor, const Io& io, SafetyMonitor& monitor,
 
 bool SafetyMonitor::isPhotocellTriggered() const
 {
-    return photocellTriggered;
+    return events.getLevel(Level::Photocell);   // kept up to date by the Io task
 }
 
 bool SafetyMonitor::isTorqueLimitTriggered() const
 {
-    return torqueLimitTriggered;
+    return events.getLevel(Level::TorqueLimit);
 }
 
 bool SafetyMonitor::isSafetyEdgeTriggered() const
@@ -35,13 +37,13 @@ bool SafetyMonitor::isSafetyEdgeTriggered() const
 // True when closing is allowed: photocell and torque limit not triggered.
 bool SafetyMonitor::closeOk() const
 {
-    return !photocellTriggered && !torqueLimitTriggered;
+    return !isPhotocellTriggered() && !isTorqueLimitTriggered();
 }
 
 // True when opening is allowed: torque limit not triggered.
 bool SafetyMonitor::openOk() const
 {
-    return !torqueLimitTriggered;
+    return !isTorqueLimitTriggered();
 }
 
 // True when the safety edge is not triggered (blocks both directions).
@@ -55,58 +57,36 @@ bool SafetyMonitor::allOk() const
     return closeOk() && openOk() && edgeOk();
 }
 
-bool SafetyMonitor::pollPhotocell()
-{
-    return photocellTriggered = io.isHigh(Input::Photocell);
-}
-
-bool SafetyMonitor::pollTorqueLimit()
-{
-    return torqueLimitTriggered = io.isHigh(Input::TorqueLimit);
-}
-
 bool SafetyMonitor::pollSafetyEdge()
 {
     // The level that represents the normal/closed (safe) state.
     constexpr bool kEdgeOkHigh = true;
 
-    const bool level = io.isHigh(Input::SafetyEdge);
+    const bool level = !events.getLevel(Level::SafetyEdge);   // high = OK
 
     // Not safe (wire open / fault): report triggered immediately.
     if (level != kEdgeOkHigh) {
-        stopEdgeClearTimer();
+        edgeClearTimer.stop();
         safetyEdgeTriggered = true;
         return safetyEdgeTriggered;
     }
 
     if (safetyEdgeTriggered) {
         // Was triggered: the edge must stay OK for SafetyEdgeWaitTime before we clear it.
-        startEdgeClearTimer();
-        if (nowMs() - edgeOkSinceMs >= static_cast<int64_t>(adv.getSafetyEdgeWaitTime()) * 1000) {
+        // The timer sets Event::Timer when the time is up, so the gate polls again then.
+        if (!edgeClearTimer.isRunning() && !edgeClearTimer.isDue()) {
+            edgeClearTimer.start(static_cast<uint32_t>(adv.getSafetyEdgeWaitTime()) * 1000);
+        }
+        if (edgeClearTimer.isDue()) {
             safetyEdgeTriggered = false;
-            stopEdgeClearTimer();
+            edgeClearTimer.stop();
         }
     } else {
         // Already safe and stable.
-        stopEdgeClearTimer();
+        edgeClearTimer.stop();
         safetyEdgeTriggered = false;
     }
     return safetyEdgeTriggered;
-}
-
-void SafetyMonitor::startEdgeClearTimer()
-{
-    if (edgeOkSinceMs < 0) {
-        edgeOkSinceMs = nowMs();
-    }
-}
-
-// OnSafetyEdgeTimerExpired: no equivalent.
-// pollSafetyEdge() checks nowMs() - edgeOkSinceMs instead of counting 1 s ticks.
-
-void SafetyMonitor::stopEdgeClearTimer()
-{
-    edgeOkSinceMs = -1;
 }
 
 void SafetyActions::setWaitHandler(std::function<void()> handler)
@@ -137,7 +117,7 @@ Direction SafetyActions::determineBacktrackDirection(Interrupted interrupted, bo
 
     // Prefer the feedback pin (authoritative) if it is in use.
     if (io.hasFeedbackDirection()) {
-        const bool feedbackOpen = io.isHigh(Input::FeedbackDirection);   // High = OpenDirection
+        const bool feedbackOpen = io.getFeedbackDirectionHigh();   // High = OpenDirection
         return feedbackOpen ? Direction::Close : Direction::Open;
     }
 
@@ -161,21 +141,21 @@ Direction SafetyActions::applyBacktrackDirection(Interrupted interrupted, bool m
 
 void SafetyActions::resetTorqueLimitIfTriggered(bool doBacktrack, Interrupted interrupted, bool movingOpen)
 {
-    if (!monitor.pollTorqueLimit()) {
+    if (!monitor.isTorqueLimitTriggered()) {
         return;
     }
 
     constexpr int kOverallMaxAttempts = 5;
     int overallAttempts = 0;
 
-    while (monitor.pollTorqueLimit() && overallAttempts < kOverallMaxAttempts) {
+    while (monitor.isTorqueLimitTriggered() && overallAttempts < kOverallMaxAttempts) {
         ++overallAttempts;
         ESP_LOGI(TAG, "Torque limit triggered. Reset attempt %d/%d.", overallAttempts, kOverallMaxAttempts);
 
         constexpr int kMaxTries = 20;
         int tries = 0;
 
-        while (monitor.pollTorqueLimit() && tries < kMaxTries) {
+        while (monitor.isTorqueLimitTriggered() && tries < kMaxTries) {
             ESP_LOGI(TAG, "Still triggered, toggling motor disable/direction (try %d/%d)...", tries + 1, kMaxTries);
             motor.setDisabled(true);
 
@@ -212,7 +192,7 @@ void SafetyActions::resetTorqueLimitIfTriggered(bool doBacktrack, Interrupted in
         // Apply backtrack direction (writes direction pin and waits).
         applyBacktrackDirection(interrupted, movingOpen);
 
-        if (io.isHigh(Input::TorqueLimit)) {
+        if (monitor.isTorqueLimitTriggered()) {
             ESP_LOGI(TAG, "Torque limit still triggered after reset. Not backtracking.");
             continue;
         }
@@ -224,7 +204,7 @@ void SafetyActions::resetTorqueLimitIfTriggered(bool doBacktrack, Interrupted in
         }
     }
 
-    if (monitor.pollTorqueLimit()) {
+    if (monitor.isTorqueLimitTriggered()) {
         ESP_LOGI(TAG, "Torque limit persists after attempts. Entering fault/abort state.");
     }
 

@@ -5,6 +5,7 @@
 #include "config/teach_settings.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "signals/signals.h"
 #include "hal_counter/hal_counter.h"
 #include "hal_io/hal_io.h"
 #include "hal_motor/hal_motor.h"
@@ -26,11 +27,12 @@ extern "C" void app_main(void)
     static PublicSettings pub;
     static AdvancedSettings adv;
     static TeachSettings teach;
+    static Events events;
     static Io io;
     static Motor motor(adv);
     static Counter counter;
-    static GateController gate(io, motor, counter, pub, adv, teach, storage);
-    static ModbusSlave modbus(gate, io, pub, adv, storage);
+    static GateController gate(io, events, motor, counter, pub, adv, teach, storage);
+    static ModbusSlave modbus(gate, io, events, pub, adv, storage);
     static WebServer web(pub, adv, teach, storage, gate, WifiManager::kIp);
     static WifiManager wifi(io, pub);
 
@@ -42,7 +44,8 @@ extern "C" void app_main(void)
     storage.loadAll(pub, adv, teach);
 
     logFreeMemory("before SetDefaultGPIOStateCode");
-    io.begin(adv.getUseQuadratureEncoder());
+    events.begin();
+    io.begin(adv.getUseQuadratureEncoder(), events);
     motor.begin();
     logFreeMemory("after SetDefaultGPIOStateCode");
 

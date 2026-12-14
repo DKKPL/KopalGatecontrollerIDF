@@ -19,18 +19,20 @@ static const char* TAG = "modbus";
 static constexpr uart_port_t kUart = UART_NUM_2;
 static constexpr int kBaud = 9600;
 static constexpr int kRxBufferSize = 512;   // driver RX ring buffer (C# ReadBufferSize)
+static constexpr int kEventQueueLen = 16;   // UART driver event queue
 
 // Timing
-static constexpr int kMsPerByte = 2;        // 9600 8N1: 1.042 ms/byte + margin
-static constexpr int kInterFrameMs = 4;     // 3.5 char times at 9600 = 3.65 ms
+static constexpr uint8_t kRxTimeoutSymbols = 4;   // end of request: line quiet for 4 symbols of ~11 bits
+                                                  // = 4.6 ms at 9600, above the Modbus 3.5 chars (3.65 ms)
+static constexpr int kTxDoneTimeoutMs = 300;      // largest response (255 bytes) takes 266 ms at 9600
 
 // Task
 static constexpr int kTaskStack = 4096;
 static constexpr UBaseType_t kTaskPriority = 5;
 
-ModbusSlave::ModbusSlave(GateController& gate, const Io& io, PublicSettings& pub,
+ModbusSlave::ModbusSlave(GateController& gate, const Io& io, const Events& events, PublicSettings& pub,
                          AdvancedSettings& adv, ConfigStorage& store)
-    : gate(gate), io(io), pub(pub), adv(adv), store(store)
+    : gate(gate), io(io), events(events), pub(pub), adv(adv), store(store)
 {
     this->startMs = nowMs();   // was _modbusStartTime = DateTime.UtcNow
 }
@@ -105,7 +107,8 @@ void ModbusSlave::start()
     cfg.source_clk = UART_SCLK_DEFAULT;
 
     // No TX buffer: uart_write_bytes() returns once the bytes are in the hardware FIFO.
-    esp_err_t err = uart_driver_install(kUart, kRxBufferSize, 0, 0, nullptr, 0);
+    // The event queue wakes the task when data arrives, so it does not poll.
+    esp_err_t err = uart_driver_install(kUart, kRxBufferSize, 0, kEventQueueLen, &uartEvents, 0);
     if (err == ESP_OK) {
         err = uart_param_config(kUart, &cfg);
     }
@@ -113,6 +116,11 @@ void ModbusSlave::start()
         // RS485 half duplex: the UART drives DE (its RTS pin) high while sending, low otherwise.
         // Set before the pins, so DE is low from the start.
         err = uart_set_mode(kUart, UART_MODE_RS485_HALF_DUPLEX);
+    }
+    if (err == ESP_OK) {
+        // A request ends when the line is quiet this long: the UART then sends a data event
+        // with timeout_flag set.
+        err = uart_set_rx_timeout(kUart, kRxTimeoutSymbols);
     }
     if (err == ESP_OK) {
         err = uart_set_pin(kUart, pins::kModbusTx, pins::kModbusRx, pins::kModbusDe, UART_PIN_NO_CHANGE);
@@ -124,7 +132,7 @@ void ModbusSlave::start()
     active = true;
 
     ESP_LOGI(TAG, "Port open - slave %d  %d 8N1", slaveId.load(), kBaud);
-    ESP_LOGI(TAG, "Peripherals FC04 1-22, Coils FC01/FC05 1-9");
+    ESP_LOGI(TAG, "Peripherals FC04 1-22, Coils FC01/FC05/FC15 1-9");
     ESP_LOGI(TAG, "Identification FC04 100-111, CLI FC06 200");
 
     if (xTaskCreate(&ModbusSlave::taskEntry, "modbus", kTaskStack, this, kTaskPriority, &task) != pdPASS) {
@@ -148,12 +156,9 @@ void ModbusSlave::run()
     ESP_LOGI(TAG, "Thread running");
 
     while (active) {
-        processCli();   // was ProcessModbusCli() in the gate loop
-
-        const int rxLen = receiveFrame(rxBuf, kRxBufSize);
+        const int rxLen = receiveFrame(rxBuf, kRxBufSize);   // sleeps until a request arrives
 
         if (rxLen < 4) {
-            sleepMs(kInterFrameMs);
             continue;
         }
 
@@ -168,120 +173,115 @@ void ModbusSlave::run()
 
         const uint8_t fc = rxBuf[1];
         switch (static_cast<modbus::FunctionCode>(fc)) {
-        case modbus::FunctionCode::ReadCoils: handleReadCoils(rxBuf, rxLen); break;
-        case modbus::FunctionCode::ReadDiscreteInputs: handleReadDiscreteInputs(rxBuf, rxLen); break;
-        case modbus::FunctionCode::ReadHoldingRegisters: handleReadHoldingRegisters(rxBuf, rxLen); break;
-        case modbus::FunctionCode::ReadInputRegisters: handleReadInputRegisters(rxBuf, rxLen); break;
+        case modbus::FunctionCode::ReadCoils:
+        case modbus::FunctionCode::ReadDiscreteInputs: handleReadBits(rxBuf, rxLen); break;
+        case modbus::FunctionCode::ReadHoldingRegisters:
+        case modbus::FunctionCode::ReadInputRegisters: handleReadRegisters(rxBuf, rxLen); break;
         case modbus::FunctionCode::WriteSingleCoil: handleWriteSingleCoil(rxBuf, rxLen); break;
         case modbus::FunctionCode::WriteSingleRegister: handleWriteSingleRegister(rxBuf, rxLen); break;
+        case modbus::FunctionCode::WriteMultipleCoils: handleWriteMultipleCoils(rxBuf, rxLen); break;
         default:
             sendException(fc, 0x01);
             ESP_LOGW(TAG, "Unsupported FC: 0x%02X", fc);
             break;
         }
         logFrame(rxBuf, rxLen);   // debug level: off in a normal build
+
+        // A CLI command can only come from a request (FC06 200), so run it after the answer.
+        processCli();   // was ProcessModbusCli() in the gate loop
     }
 
     ESP_LOGI(TAG, "Thread stopped");
 }
 
-// Bytes waiting in the UART driver (was SerialPort.BytesToRead).
-static int bytesToRead()
+// Drop everything received so far: the driver buffer and the events that point at it.
+static void discardInput(QueueHandle_t events)
 {
-    size_t avail = 0;
-    if (uart_get_buffered_data_len(kUart, &avail) != ESP_OK) {
-        return 0;
-    }
-    return static_cast<int>(avail);
+    uart_flush_input(kUart);
+    xQueueReset(events);
 }
 
 int ModbusSlave::receiveFrame(uint8_t* buf, int size)
 {
     int len = 0;
+    bool tooLong = false;   // more bytes than buf holds: drop the request at its end
 
-    // Wait for first byte - short idle poll
-    const int64_t start = nowMs();
-    while (bytesToRead() == 0) {
-        if (nowMs() - start > 10) {
+    uart_event_t ev;
+    while (xQueueReceive(uartEvents, &ev, portMAX_DELAY) == pdTRUE) {
+        if (ev.type == UART_FIFO_OVF || ev.type == UART_BUFFER_FULL) {
+            ESP_LOGW(TAG, "RX overflow - frame discarded");
+            discardInput(uartEvents);
             return 0;
         }
-        sleepMs(2);
-    }
+        if (ev.type != UART_DATA) {
+            continue;   // frame/parity error or break: the CRC check rejects the request
+        }
 
-    // Accumulate for 40 ms from the first byte (8-byte frame = 8.3 ms on the wire;
-    // 40 ms = 5x the nanoFramework jitter margin)
-    const int64_t deadline = nowMs() + 40;
-    while (nowMs() < deadline) {
-        const int avail = bytesToRead();
-        if (avail > 0) {
-            const int read = uart_read_bytes(kUart, buf + len, std::min(avail, size - len), 0);
-            if (read < 0) {
-                return 0;   // C#: catch { len = 0; }
-            }
-            len += read;
-            if (len >= size) {
+        // Move what the driver has into buf; bytes past the end of buf are read and thrown away.
+        size_t avail = 0;
+        uart_get_buffered_data_len(kUart, &avail);
+        while (avail > 0) {
+            uint8_t scratch[32];
+            const bool fits = len < size;
+            uint8_t* dst = fits ? buf + len : scratch;
+            const size_t room = fits ? static_cast<size_t>(size - len) : sizeof(scratch);
+            const int read = uart_read_bytes(kUart, dst, std::min(avail, room), 0);
+            if (read <= 0) {
                 break;
             }
+            if (fits) {
+                len += read;
+            } else {
+                tooLong = true;
+            }
+            avail -= static_cast<size_t>(read);
         }
-        sleepMs(2);
+
+        // RX timeout: the line was quiet for kRxTimeoutSymbols, so the request is complete.
+        if (ev.timeout_flag) {
+            if (tooLong) {
+                ESP_LOGW(TAG, "Frame longer than %d bytes - discarded", size);
+                return 0;
+            }
+            return len;
+        }
     }
-    return len;
+    return 0;
 }
 
-// FC01 Read Coils. Coils 1-9 are momentary command triggers: always 0 between commands.
-// Wire address N is coil N + 1.
-void ModbusSlave::handleReadCoils(const uint8_t* req, int reqLen)
+// FC01 Read Coils and FC02 Read Discrete Inputs. Coils 1-9 are momentary command triggers:
+// always 0 between commands. The discrete inputs are input registers 1-22 as bits.
+// Wire address N is number N + 1.
+void ModbusSlave::handleReadBits(const uint8_t* req, int reqLen)
 {
+    const uint8_t fc = req[1];
     if (reqLen < 6) {
-        sendException(0x01, 0x03);
+        sendException(fc, 0x03);
         return;
     }
 
     const int start = firstNumber(req);
     const int count = (req[4] << 8) | req[5];
+    const bool coils = fc == static_cast<uint8_t>(modbus::FunctionCode::ReadCoils);
+    const int last = coils ? 9 : 22;   // coils 1-9, discrete inputs 1-22
 
-    // Valid range: coils 1-9
-    if (count < 1 || count > 9 || start < 1 || start + count > 10) {
-        sendException(0x01, 0x02);
+    if (count < 1 || count > last || start + count > last + 1) {
+        sendException(fc, 0x02);
         return;
     }
 
     const int byteCount = (count + 7) / 8;
     respBuf[0] = slaveId;
-    respBuf[1] = 0x01;
+    respBuf[1] = fc;
     respBuf[2] = static_cast<uint8_t>(byteCount);
-    // Coils are momentary: always 0 (no persistent state)
-    memset(&respBuf[3], 0, byteCount);
-    appendCrc(respBuf, 3 + byteCount);
-    send(respBuf, 3 + byteCount + 2);
-}
+    memset(&respBuf[3], 0, byteCount);   // coils stay 0 (no persistent state)
 
-// FC02 Read Discrete Inputs: input registers 1-22 as bits (wire 0-21).
-void ModbusSlave::handleReadDiscreteInputs(const uint8_t* req, int reqLen)
-{
-    if (reqLen < 6) {
-        sendException(0x02, 0x03);
-        return;
-    }
-
-    const int start = firstNumber(req);
-    const int count = (req[4] << 8) | req[5];
-
-    if (count < 1 || count > 22 || start + count > 23) {
-        sendException(0x02, 0x02);
-        return;
-    }
-
-    const int byteCount = (count + 7) / 8;
-    respBuf[0] = slaveId;
-    respBuf[1] = 0x02;
-    respBuf[2] = static_cast<uint8_t>(byteCount);
-    memset(&respBuf[3], 0, byteCount);
-
-    const GateStatus st = gate.getStatus();
-    for (int i = 0; i < count; i++) {
-        if (readInputRegister(start + i, st) != 0) {
-            respBuf[3 + i / 8] |= static_cast<uint8_t>(1 << (i % 8));
+    if (!coils) {
+        const GateStatus st = gate.getStatus();
+        for (int i = 0; i < count; i++) {
+            if (readInputRegister(start + i, st) != 0) {
+                respBuf[3 + i / 8] |= static_cast<uint8_t>(1 << (i % 8));
+            }
         }
     }
 
@@ -289,12 +289,13 @@ void ModbusSlave::handleReadDiscreteInputs(const uint8_t* req, int reqLen)
     send(respBuf, 3 + byteCount + 2);
 }
 
-// FC03 Read Holding Registers. Modbus allows at most 125 registers per request
-// (250 data bytes), so respBuf (255 bytes) fits any valid request.
-void ModbusSlave::handleReadHoldingRegisters(const uint8_t* req, int reqLen)
+// FC03 Read Holding Registers and FC04 Read Input Registers. Modbus allows at most 125 registers
+// per request (250 data bytes), so respBuf (255 bytes) fits any valid request.
+void ModbusSlave::handleReadRegisters(const uint8_t* req, int reqLen)
 {
+    const uint8_t fc = req[1];
     if (reqLen < 6) {
-        sendException(0x03, 0x03);
+        sendException(fc, 0x03);
         return;
     }
 
@@ -302,53 +303,21 @@ void ModbusSlave::handleReadHoldingRegisters(const uint8_t* req, int reqLen)
     const int count = (req[4] << 8) | req[5];
 
     if (count < 1 || count > 125) {
-        sendException(0x03, 0x03);
+        sendException(fc, 0x03);
         return;
     }
 
     respBuf[0] = slaveId;
-    respBuf[1] = 0x03;
+    respBuf[1] = fc;
     respBuf[2] = static_cast<uint8_t>(count * 2);
 
+    // FC04 reads the gate snapshot once per request; FC03 does not need it
+    const bool input = fc == static_cast<uint8_t>(modbus::FunctionCode::ReadInputRegisters);
+    const GateStatus st = input ? gate.getStatus() : GateStatus();
     for (int i = 0; i < count; i++) {
-        const int val = readHoldingRegister(start + i);
+        const int val = input ? readInputRegister(start + i, st) : readHoldingRegister(start + i);
         if (val < 0) {
-            sendException(0x03, 0x02);   // illegal data address
-            return;
-        }
-        respBuf[3 + i * 2] = static_cast<uint8_t>(val >> 8);
-        respBuf[3 + i * 2 + 1] = static_cast<uint8_t>(val & 0xFF);
-    }
-
-    appendCrc(respBuf, 3 + count * 2);
-    send(respBuf, 3 + count * 2 + 2);
-}
-
-// FC04 Read Input Registers; same limits as FC03.
-void ModbusSlave::handleReadInputRegisters(const uint8_t* req, int reqLen)
-{
-    if (reqLen < 6) {
-        sendException(0x04, 0x03);
-        return;
-    }
-
-    const int start = firstNumber(req);
-    const int count = (req[4] << 8) | req[5];
-
-    if (count < 1 || count > 125) {
-        sendException(0x04, 0x03);
-        return;
-    }
-
-    respBuf[0] = slaveId;
-    respBuf[1] = 0x04;
-    respBuf[2] = static_cast<uint8_t>(count * 2);
-
-    const GateStatus st = gate.getStatus();
-    for (int i = 0; i < count; i++) {
-        const int val = readInputRegister(start + i, st);
-        if (val < 0) {
-            sendException(0x04, 0x02);   // illegal data address
+            sendException(fc, 0x02);   // illegal data address
             return;
         }
         respBuf[3 + i * 2] = static_cast<uint8_t>(val >> 8);
@@ -377,35 +346,69 @@ void ModbusSlave::handleWriteSingleCoil(const uint8_t* req, int reqLen)
     }
 
     if (on) {
-        switch (static_cast<modbus::Coil>(coil)) {
-        case modbus::Coil::PushOpen:
-            gate.post(GateCommand::Open);
-            ESP_LOGI(TAG, "Coil 1 -> Push Open");
-            break;
-        case modbus::Coil::PushClose:
-            gate.post(GateCommand::Close);
-            ESP_LOGI(TAG, "Coil 2 -> Push Close");
-            break;
-        case modbus::Coil::PushOsc:
-            gate.post(GateCommand::Osc);
-            ESP_LOGI(TAG, "Coil 3 -> Push Open Stop Close");
-            break;
-        case modbus::Coil::Pedestrian:
-            gate.post(GateCommand::Pedestrian);
-            ESP_LOGI(TAG, "Coil 4 -> Pedestrian");
-            break;
-        case modbus::Coil::AutoClose:
-            gate.post(GateCommand::ToggleAutoClose);
-            ESP_LOGI(TAG, "Coil 9 -> Autoclose");
-            break;
-        default:
-            ESP_LOGD(TAG, "Coil %d reserved - ignored", coil);
-            break;
-        }
+        pressCoil(coil);
     }
 
     // Echo request as response (Modbus FC05 standard)
     send(req, reqLen);
+}
+
+// FC15 Write Multiple Coils (the Crouzet em4 "RS485 client outputs (bit)" block): every bit 1
+// presses that button, bits 0 do nothing. Coils 1-9 only.
+void ModbusSlave::handleWriteMultipleCoils(const uint8_t* req, int reqLen)
+{
+    const uint8_t fc = static_cast<uint8_t>(modbus::FunctionCode::WriteMultipleCoils);
+    if (reqLen < 9) {
+        sendException(fc, 0x03);
+        return;
+    }
+
+    const int start = firstNumber(req);
+    const int count = (req[4] << 8) | req[5];
+    const int byteCount = req[6];
+    const int last = static_cast<int>(modbus::Coil::AutoClose);
+
+    // Byte count must match the coil count and the bytes must all be in the frame (+ 2 CRC)
+    if (count < 1 || byteCount != (count + 7) / 8 || reqLen < 7 + byteCount + 2) {
+        sendException(fc, 0x03);
+        return;
+    }
+    if (start < static_cast<int>(modbus::Coil::PushOpen) || start + count > last + 1) {
+        sendException(fc, 0x02);
+        return;
+    }
+
+    for (int i = 0; i < count; i++) {
+        if ((req[7 + i / 8] & (1 << (i % 8))) != 0) {
+            pressCoil(start + i);
+        }
+    }
+
+    // Response: address, FC, start and count (Modbus FC15 standard)
+    memcpy(respBuf, req, 6);
+    respBuf[0] = slaveId;
+    appendCrc(respBuf, 6);
+    send(respBuf, 8);
+}
+
+void ModbusSlave::pressCoil(int coil)
+{
+    GateCommand cmd = GateCommand::Open;
+    const char* name = nullptr;   // stays nullptr for the reserved coils 5-8
+    switch (static_cast<modbus::Coil>(coil)) {
+    case modbus::Coil::PushOpen: cmd = GateCommand::Open; name = "Push Open"; break;
+    case modbus::Coil::PushClose: cmd = GateCommand::Close; name = "Push Close"; break;
+    case modbus::Coil::PushOsc: cmd = GateCommand::Osc; name = "Push Open Stop Close"; break;
+    case modbus::Coil::Pedestrian: cmd = GateCommand::Pedestrian; name = "Pedestrian"; break;
+    case modbus::Coil::AutoClose: cmd = GateCommand::ToggleAutoClose; name = "Autoclose"; break;
+    default: break;
+    }
+    if (name != nullptr) {
+        gate.post(cmd);
+        ESP_LOGI(TAG, "Coil %d -> %s", coil, name);
+    } else {
+        ESP_LOGD(TAG, "Coil %d reserved - ignored", coil);
+    }
 }
 
 
@@ -533,6 +536,9 @@ void ModbusSlave::logFrame(const uint8_t* buf, int len)
         ESP_LOGD(TAG, "[MB RX] FC06 addr=%d val=0x%04X %s", addr, param, detail);
         break;
     }
+    case modbus::FunctionCode::WriteMultipleCoils:
+        ESP_LOGD(TAG, "[MB RX] FC15 Coils        addr=%d cnt=%d", addr, param);
+        break;
     default:
         ESP_LOGD(TAG, "[MB RX] FC%02X UNKNOWN addr=%d param=%d", fc, addr, param);
         break;
@@ -575,17 +581,15 @@ void ModbusSlave::send(const uint8_t* data, int length)
         return;
     }
 
-    // The C# held DE this long (wire time + margin). The UART now drops DE itself after the
-    // last stop bit; the wait stays so the turnaround timing does not change.
-    const int holdMs = length * kMsPerByte + 2;
-
     if (uart_write_bytes(kUart, data, length) < 0) {
         ESP_LOGW(TAG, "UART write failed");
     }
-    sleepMs(holdMs);
+    // Wait until the last stop bit is out; the UART drops DE itself (RS485 half duplex).
+    if (uart_wait_tx_done(kUart, pdMS_TO_TICKS(kTxDoneTimeoutMs)) != ESP_OK) {
+        ESP_LOGW(TAG, "UART send timeout");
+    }
 
-    sleepMs(kInterFrameMs);
-    uart_flush_input(kUart);   // drop anything received meanwhile
+    discardInput(uartEvents);   // drop anything received meanwhile
 }
 
 void ModbusSlave::sendException(uint8_t fc, uint8_t exceptionCode)
