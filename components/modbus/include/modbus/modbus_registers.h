@@ -9,9 +9,9 @@
 // Official Modbus numbering for every function code: the enums below list the numbers
 // (1-based), and the request carries number - 1 (register 1 = wire address 0).
 //
-// FC05 writes 0xFF00 = momentary button press, 0x0000 does nothing; FC01 always reads 0.
+// FC05 writes 0xFF00 = momentary button press, 0x0000 does nothing.
 // FC15 does the same for several coils: every bit 1 is a button press.
-// FC02 reads input registers 1-22 as bits.
+// FC01 and FC02 read input registers 1-22 as bits (the coils have no state to read).
 // FC03 reads back what FC06 writes (official holding registers): 100 raw, 120-126, and 200
 // as the last CLI code; 101-111 read like FC04.
 // CLI (output goes to the log): FC06 write the code to 200, FC04 poll 200 until it
@@ -37,7 +37,7 @@ enum class CliStatus : uint16_t {
  * @brief Function codes the slave answers; others get exception 01.
  */
 enum class FunctionCode : uint8_t {
-    ReadCoils = 0x01,             ///< FC01, always reads 0
+    ReadCoils = 0x01,             ///< FC01, input registers 1-22 as bits (same as FC02)
     ReadDiscreteInputs = 0x02,    ///< FC02, input registers 1-22 as bits
     ReadHoldingRegisters = 0x03,  ///< FC03
     ReadInputRegisters = 0x04,    ///< FC04
@@ -47,7 +47,7 @@ enum class FunctionCode : uint8_t {
 };
 
 /**
- * @brief Register addresses for FC03, FC04 and FC06 (1-22 also FC02).
+ * @brief Register addresses for FC03, FC04 and FC06 (1-22 also FC01/FC02).
  */
 enum class Register : uint16_t {
     // PCB input LEDs, 1 = LED on

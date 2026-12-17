@@ -51,7 +51,7 @@ COILS = {1: "Push Open", 2: "Push Close", 3: "Push Open Stop Close", 4: "Pedestr
 
 # Read functions: fc -> (name, default first number, default count, valid numbers)
 READ_FUNCTIONS = {
-    0x01: ("Read Coils", 1, 9, "coils 1-9 (always 0)"),
+    0x01: ("Read Coils", 1, 22, "inputs 1-22 (same as FC02)"),
     0x02: ("Read Discrete Inputs", 1, 22, "inputs 1-22"),
     0x03: ("Read Holding Registers", 120, 7, "100-111, 120-126, 200"),
     0x04: ("Read Input Registers", 1, 22, "1-22, 100-111, 120-126, 200"),

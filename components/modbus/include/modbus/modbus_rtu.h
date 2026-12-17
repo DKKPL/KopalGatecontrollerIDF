@@ -66,7 +66,7 @@ private:
     int receiveFrame(uint8_t* buf, int size);
 
     /**
-     * @brief FC01: coils 1-9 always read 0; FC02: input registers 1-22 as bits
+     * @brief FC01 and FC02: input registers 1-22 as bits
      *        (was ModbusHandleReadCoils and ModbusHandleReadDiscreteInputs).
      */
     void handleReadBits(const uint8_t* req, int reqLen);

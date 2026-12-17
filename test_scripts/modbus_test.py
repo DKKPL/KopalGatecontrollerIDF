@@ -268,10 +268,17 @@ def check_settings_write(inst, res):
 
 
 def check_coils_read(inst, res):
-    section("FC01 coils (1-9): momentary, always 0")
-    bits = call(res, "FC01 1-9", lambda: inst.read_bits(1, 9, functioncode=1))
-    if bits is not None:
-        res.check(bits == [0] * 9, "coils 1-9 read 0", str(bits))
+    section("FC01 1-22 = FC02 1-22")
+    before = call(res, "FC02 1-22", lambda: inst.read_bits(1, 22, functioncode=2))
+    bits = call(res, "FC01 1-22", lambda: inst.read_bits(1, 22, functioncode=1))
+    after = call(res, "FC02 1-22", lambda: inst.read_bits(1, 22, functioncode=2))
+    if None in (before, bits, after):
+        return
+    if before != after:
+        info("an input changed during the check; run it again with the inputs at rest")
+        return
+    diff = [n for n in range(1, 23) if bits[n - 1] != before[n - 1]]
+    res.check(not diff, "FC01 1-22 equals FC02 1-22", f"(differs at {diff})")
 
 
 def check_cli(inst, res):
@@ -314,8 +321,8 @@ def check_exceptions(inst, res):
                      lambda: inst.write_register(1, 1, functioncode=6))
     expect_exception(res, "FC06 200 = 99 (unknown CLI code)", EXC_ILLEGAL_VALUE,
                      lambda: inst.write_register(200, 99, functioncode=6))
-    expect_exception(res, "FC01 coil 10", EXC_ILLEGAL_ADDRESS,
-                     lambda: inst.read_bits(10, 1, functioncode=1))
+    expect_exception(res, "FC01 1-23", EXC_ILLEGAL_ADDRESS,
+                     lambda: inst.read_bits(1, 23, functioncode=1))
     expect_exception(res, "FC02 1-23", EXC_ILLEGAL_ADDRESS,
                      lambda: inst.read_bits(1, 23, functioncode=2))
     expect_exception(res, "FC05 coil 10", EXC_ILLEGAL_ADDRESS,

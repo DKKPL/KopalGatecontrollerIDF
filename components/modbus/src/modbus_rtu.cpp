@@ -132,7 +132,7 @@ void ModbusSlave::start()
     active = true;
 
     ESP_LOGI(TAG, "Port open - slave %d  %d 8N1", slaveId.load(), kBaud);
-    ESP_LOGI(TAG, "Peripherals FC04 1-22, Coils FC01/FC05/FC15 1-9");
+    ESP_LOGI(TAG, "Peripherals FC01/FC02/FC04 1-22, Coils FC05/FC15 1-9");
     ESP_LOGI(TAG, "Identification FC04 100-111, CLI FC06 200");
 
     if (xTaskCreate(&ModbusSlave::taskEntry, "modbus", kTaskStack, this, kTaskPriority, &task) != pdPASS) {
@@ -249,8 +249,9 @@ int ModbusSlave::receiveFrame(uint8_t* buf, int size)
     return 0;
 }
 
-// FC01 Read Coils and FC02 Read Discrete Inputs. Coils 1-9 are momentary command triggers:
-// always 0 between commands. The discrete inputs are input registers 1-22 as bits.
+// FC01 Read Coils and FC02 Read Discrete Inputs: both return input registers 1-22 as bits.
+// The coils (FC05/FC15) are momentary button presses with nothing to read back, so FC01
+// returns the inputs too, for clients that read bits with FC01.
 // Wire address N is number N + 1.
 void ModbusSlave::handleReadBits(const uint8_t* req, int reqLen)
 {
@@ -262,8 +263,7 @@ void ModbusSlave::handleReadBits(const uint8_t* req, int reqLen)
 
     const int start = firstNumber(req);
     const int count = (req[4] << 8) | req[5];
-    const bool coils = fc == static_cast<uint8_t>(modbus::FunctionCode::ReadCoils);
-    const int last = coils ? 9 : 22;   // coils 1-9, discrete inputs 1-22
+    const int last = static_cast<int>(modbus::Register::OnOff);   // input registers 1-22
 
     if (count < 1 || count > last || start + count > last + 1) {
         sendException(fc, 0x02);
@@ -274,14 +274,12 @@ void ModbusSlave::handleReadBits(const uint8_t* req, int reqLen)
     respBuf[0] = slaveId;
     respBuf[1] = fc;
     respBuf[2] = static_cast<uint8_t>(byteCount);
-    memset(&respBuf[3], 0, byteCount);   // coils stay 0 (no persistent state)
+    memset(&respBuf[3], 0, byteCount);
 
-    if (!coils) {
-        const GateStatus st = gate.getStatus();
-        for (int i = 0; i < count; i++) {
-            if (readInputRegister(start + i, st) != 0) {
-                respBuf[3 + i / 8] |= static_cast<uint8_t>(1 << (i % 8));
-            }
+    const GateStatus st = gate.getStatus();
+    for (int i = 0; i < count; i++) {
+        if (readInputRegister(start + i, st) != 0) {
+            respBuf[3 + i / 8] |= static_cast<uint8_t>(1 << (i % 8));
         }
     }
 

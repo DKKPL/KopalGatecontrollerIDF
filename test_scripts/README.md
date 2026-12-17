@@ -60,7 +60,7 @@ What it checks, in this order:
 7. FC06 test register 100: FC03 reads it as written, FC04 inverted.
 8. FC06 120–123: write a test value, read it back with FC04 and FC03, then restore
    the original value. 124 and 126 ignore a write; 125 is read only (exception 02).
-9. FC01 coils 1–9 read 0.
+9. FC01 1–22 gives the same values as FC02 1–22.
 10. CLI register 200: commands 1 (status) and 8 (version), the done status, the last
     code on FC03 200, and the acknowledge. The command output appears on the serial
     console (ESP-IDF monitor), not over Modbus.
