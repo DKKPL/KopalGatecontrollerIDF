@@ -164,6 +164,29 @@ Nog wel wachtlussen: teach en het zoeken van de positie na opstarten, en
 - Maximale looptijd.
 - De trace-pagina toont de beweging.
 
+## 9. Modbus-knoppen werken zoals de echte knoppen
+
+**Probleem:** staat Modbus coil 1 (Open) of 4 (Pedestrian) aan, dan sluit
+autoclose de poort toch. Modbus gaf alleen één druk door en zag niet dat de coil
+aan bleef. Een ingehouden knop op het board houdt autoclose wel tegen.
+
+**Oplossing:** een Modbus-coil wordt een tweede contact, parallel met de knop op
+het board. De ingang staat aan zolang de knop **of** de coil aan staat. Aangaan
+is de druk, uitgaan is loslaten: dezelfde events als bij de knop. De poortlogica
+zelf verandert niet.
+
+Stappen:
+1. **`signals`** (klaar): onthoudt per ingang of de pin en Modbus ze aan zetten,
+   en geeft voor beide dezelfde events. Nog niet in gebruik, dus nog geen ander
+   gedrag. Een test op de pc controleert het.
+2. De inputs op het board melden zich via `signals`.
+3. Modbus onthoudt coils 1-4 en meldt aan en uit. Modbus-registers 1-22 tonen
+   alleen de pinnen.
+4. Coil 9 wordt een tweede autoclose-schakelaar (aan zolang de coil aan is) in
+   plaats van aan/uit wisselen. Nog te bevestigen.
+
+- Stap 1 bouwt, de test op de pc slaagt. Nog **niet** getest op het board.
+
 ## 10. Volgende stappen
 Bewust nog **niet** gedaan:
    - Teach en het zoeken van de positie blijven wachtlussen. Ze lopen alleen bij

@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 
 struct EventGroupDef_t;   // FreeRTOS EventGroupHandle_t, kept out of this header
 struct esp_timer;         // esp_timer_handle_t, kept out of this header
@@ -35,7 +36,7 @@ enum class Event : uint8_t {
 };
 
 /**
- * @brief How an input is now: follows the pin (after settling). Only Io sets it; anyone may read it.
+ * @brief How an input is now: on while any Source has it on (Events::setInput()). Anyone may read it.
  */
 enum class Level : uint8_t {
     OpenHeld,         ///< Open button held
@@ -51,6 +52,15 @@ enum class Level : uint8_t {
     LearnHeld,        ///< Learn (reset) button held
     AuxIn,            ///< aux input on
     WifiSwitch,       ///< Wi-Fi switch on
+};
+
+/**
+ * @brief Who reports an input. The sources are contacts in parallel: the input is on while any of them is on.
+ */
+enum class Source : uint8_t {
+    Io,       ///< the pin on the board (after settling)
+    Modbus,   ///< a Modbus coil
+    Count,    ///< number of sources. Keep it last.
 };
 
 /**
@@ -107,7 +117,21 @@ public:
     static uint32_t bit(Event event);
 
     /**
-     * @brief Set the level of an input; only Io calls this.
+     * @brief Report an input from one source. When the input turns on or off, its level changes and its
+     *        event is set: the same events for every source.
+     */
+    void setInput(Level level, Source source, bool on);
+    /**
+     * @brief Startup: report an input from one source without setting its event.
+     */
+    void initInput(Level level, Source source, bool on);
+    /**
+     * @brief The input as one source reports it, e.g. only the pin.
+     */
+    bool getInput(Level level, Source source) const;
+
+    /**
+     * @brief Set the level of an input directly, without sources or events; only Io calls this.
      */
     void setLevel(Level level, bool on);
     /**
@@ -116,8 +140,16 @@ public:
     bool getLevel(Level level) const;
 
 private:
+    /**
+     * @brief Store the input of one source and update the level. The caller holds inputMu.
+     * @return true when the level changed
+     */
+    bool storeInput(Level level, Source source, bool on);
+
     EventGroupDef_t* group = nullptr;   ///< one bit per Event
-    std::atomic<uint32_t> levels{0};    ///< one bit per Level
+    std::atomic<uint32_t> levels{0};    ///< one bit per Level: any source on
+    std::atomic<uint32_t> inputs[static_cast<uint8_t>(Source::Count)]{};   ///< one bit per Level, per source
+    std::mutex inputMu;                 ///< Io and Modbus report from different tasks
 };
 
 /**

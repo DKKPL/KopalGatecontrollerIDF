@@ -83,6 +83,76 @@ bool Events::getLevel(Level level) const
     return (levels.load() & levelBit(level)) != 0;
 }
 
+// The events of an input: one when it turns on, one when it turns off. The same for every source.
+struct InputEvents {
+    Event on;
+    Event off;
+};
+
+static InputEvents inputEvents(Level level)
+{
+    switch (level) {
+    case Level::OpenHeld:        return {Event::Open, Event::OpenReleased};
+    case Level::CloseHeld:       return {Event::Close, Event::None};
+    case Level::OscHeld:         return {Event::Osc, Event::None};
+    case Level::PedestrianHeld:  return {Event::Pedestrian, Event::PedestrianReleased};
+    case Level::AutoCloseSwitch: return {Event::AutoCloseSwitchChanged, Event::AutoCloseSwitchChanged};
+    case Level::Lso:             return {Event::LsoChanged, Event::LsoChanged};
+    case Level::Lsc:             return {Event::LscChanged, Event::LscChanged};
+    case Level::Photocell:       return {Event::PhotocellChanged, Event::PhotocellChanged};
+    case Level::SafetyEdge:      return {Event::SafetyEdgeChanged, Event::SafetyEdgeChanged};
+    case Level::TorqueLimit:     return {Event::TorqueLimitChanged, Event::TorqueLimitChanged};
+    case Level::LearnHeld:       return {Event::Learn, Event::None};
+    case Level::AuxIn:           return {Event::AuxInChanged, Event::AuxInChanged};
+    case Level::WifiSwitch:      return {Event::WifiSwitchChanged, Event::WifiSwitchChanged};
+    }
+    return {Event::None, Event::None};
+}
+
+void Events::setInput(Level level, Source source, bool on)
+{
+    inputMu.lock();
+    if (storeInput(level, source, on)) {
+        const InputEvents events = inputEvents(level);
+        set(getLevel(level) ? events.on : events.off);
+    }
+    inputMu.unlock();
+}
+
+void Events::initInput(Level level, Source source, bool on)
+{
+    inputMu.lock();
+    storeInput(level, source, on);
+    inputMu.unlock();
+}
+
+bool Events::getInput(Level level, Source source) const
+{
+    return (inputs[static_cast<uint8_t>(source)].load() & levelBit(level)) != 0;
+}
+
+bool Events::storeInput(Level level, Source source, bool on)
+{
+    const uint32_t b = levelBit(level);
+    std::atomic<uint32_t>& input = inputs[static_cast<uint8_t>(source)];
+    if (on) {
+        input.fetch_or(b);
+    } else {
+        input.fetch_and(~b);
+    }
+
+    // Contacts in parallel: on while any source is on
+    bool any = false;
+    for (const std::atomic<uint32_t>& other : inputs) {
+        any = any || (other.load() & b) != 0;
+    }
+    if (any == getLevel(level)) {
+        return false;
+    }
+    setLevel(level, any);
+    return true;
+}
+
 EventTimer::EventTimer(Events& events, Event event) : events(events)
 {
     this->event = event;
