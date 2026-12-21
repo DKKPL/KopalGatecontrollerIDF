@@ -105,6 +105,8 @@ enum class Coil : uint16_t {
     ReservedFirst = 5,   ///< 5-8 reserved, ignored
     ReservedLast = 8,    ///< last reserved coil
     AutoClose = 9,       ///< toggle auto-close
+    Learn = 10,          ///< press Learn (reset) button
+    AuxIn = 11,          ///< toggle aux input
 };
 
 /**

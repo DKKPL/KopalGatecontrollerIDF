@@ -338,7 +338,7 @@ void ModbusSlave::handleWriteSingleCoil(const uint8_t* req, int reqLen)
     const int coil = firstNumber(req);
     const bool on = (req[4] == 0xFF && req[5] == 0x00);
 
-    if (coil < static_cast<int>(modbus::Coil::PushOpen) || coil > static_cast<int>(modbus::Coil::AutoClose)) {
+    if (coil < static_cast<int>(modbus::Coil::PushOpen) || coil > static_cast<int>(modbus::Coil::AuxIn)) {
         sendException(0x05, 0x02);
         return;
     }
@@ -364,7 +364,7 @@ void ModbusSlave::handleWriteMultipleCoils(const uint8_t* req, int reqLen)
     const int start = firstNumber(req);
     const int count = (req[4] << 8) | req[5];
     const int byteCount = req[6];
-    const int last = static_cast<int>(modbus::Coil::AutoClose);
+    const int last = static_cast<int>(modbus::Coil::AuxIn);
 
     // Byte count must match the coil count and the bytes must all be in the frame (+ 2 CRC)
     if (count < 1 || byteCount != (count + 7) / 8 || reqLen < 7 + byteCount + 2) {
