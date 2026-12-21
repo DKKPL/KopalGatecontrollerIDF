@@ -63,14 +63,10 @@ inline const char* toString(TeachPhase phase)
 }
 
 /**
- * @brief Commands other tasks send to the gate (Modbus coils 1-4 and 9, web buttons).
+ * @brief Commands other tasks send to the gate. Buttons and switches (pins and Modbus coils) are no
+ *        commands: they report through Events::setInput().
  */
 enum class GateCommand : uint8_t {
-    Open,             ///< _remoteCmdOpen       -> latched Open
-    Close,            ///< _remoteCmdClose      -> latched Close
-    Osc,              ///< _remoteCmdPosc       -> latched OSC
-    Pedestrian,       ///< _remoteCmdPedestrian -> latched Pedestrian
-    ToggleAutoClose,  ///< _remoteCmdAutoclose  -> toggle auto-close
     ApplySettings,    ///< web saved the settings: re-apply USE_MOTOR_DISABLE (was Program.ApplyUseMotorDisableSetting)
 };
 

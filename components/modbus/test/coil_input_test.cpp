@@ -25,11 +25,18 @@ static void testButtonCoils()
     assert(inputOf(4, level) && level == Level::PedestrianHeld);
 }
 
-// The other coils hold no input: 5-8 are reserved, 9 toggles auto-close, 10 and 11 are not used yet.
+// Coil 9 is a second auto-close switch, next to the switch on the board.
+static void testAutoCloseCoil()
+{
+    Level level = Level::WifiSwitch;
+    assert(inputOf(9, level) && level == Level::AutoCloseSwitch);
+}
+
+// The other coils hold no input: 5-8 are reserved, 10 and 11 are not used yet.
 static void testOtherCoils()
 {
     Level level = Level::WifiSwitch;
-    for (int coil = 5; coil <= 11; coil++) {
+    for (int coil : {5, 6, 7, 8, 10, 11}) {
         assert(!inputOf(coil, level));
     }
 }
@@ -37,6 +44,7 @@ static void testOtherCoils()
 int main()
 {
     testButtonCoils();
+    testAutoCloseCoil();
     testOtherCoils();
     std::printf("coil_input_test: all passed\n");
     return 0;

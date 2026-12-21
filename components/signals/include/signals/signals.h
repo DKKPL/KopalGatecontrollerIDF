@@ -19,8 +19,7 @@ enum class Event : uint8_t {
     Pedestrian,              ///< Pedestrian pressed: button or Modbus coil 4 (bPedestrianPressed / bLatchedPedestrianPressed)
     OpenReleased,            ///< Open released: the button and Modbus coil 1 are both off
     PedestrianReleased,      ///< Pedestrian released: the button and Modbus coil 4 are both off
-    AutoCloseSwitchChanged,  ///< auto-close switch turned on or off
-    AutoCloseToggle,         ///< Modbus coil 9: toggle auto-close
+    AutoCloseSwitchChanged,  ///< auto-close switch or Modbus coil 9 turned on or off
     LsoChanged,              ///< limit switch open reached or left
     LscChanged,              ///< limit switch closed reached or left
     PhotocellChanged,        ///< photocell triggered or clear again
@@ -43,7 +42,7 @@ enum class Level : uint8_t {
     CloseHeld,        ///< Close held: button or Modbus coil 2
     OscHeld,          ///< open-stop-close held: button or Modbus coil 3
     PedestrianHeld,   ///< Pedestrian held: button or Modbus coil 4
-    AutoCloseSwitch,  ///< auto-close switch on
+    AutoCloseSwitch,  ///< auto-close on: switch or Modbus coil 9
     Lso,              ///< limit switch open reached
     Lsc,              ///< limit switch closed reached
     Photocell,        ///< photocell triggered
@@ -59,7 +58,7 @@ enum class Level : uint8_t {
  */
 enum class Source : uint8_t {
     Io,       ///< the pin on the board (after settling)
-    Modbus,   ///< Modbus coils 1-4 (FC05/FC15)
+    Modbus,   ///< Modbus coils 1-4 and 9 (FC05/FC15)
     Count,    ///< number of sources. Keep it last.
 };
 

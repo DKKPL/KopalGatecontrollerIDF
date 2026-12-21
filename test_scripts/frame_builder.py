@@ -114,6 +114,8 @@ def build_write_coil():
         print(f"  Warning: coil {n} does not exist; the board answers exception 02.")
     elif state == "1" and n in (1, 2, 3, 4):
         print("  Warning: the gate will move. Coils 1-4 hold the button until you send 0 (off).")
+    elif state == "1" and n == 9:
+        print("  Note: coil 9 keeps auto-close on until you send 0 (off).")
     show(frame(SLAVE_ID, 0x05, n, 0xFF00 if state == "1" else 0x0000), echo=True)
 
 

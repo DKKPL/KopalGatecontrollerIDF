@@ -390,8 +390,8 @@ void ModbusSlave::handleWriteMultipleCoils(const uint8_t* req, int reqLen)
     send(respBuf, 8);
 }
 
-// Coils 1-4 are a second contact next to their button on the board: the same level and events,
-// on = held, off = released. Writing the same value again changes nothing.
+// Coils 1-4 and 9 are a second contact next to their button or switch on the board: the same level
+// and events, on = held (switch on), off = released (switch off). The same value again changes nothing.
 void ModbusSlave::writeCoil(int coil, bool on)
 {
     const auto c = static_cast<modbus::Coil>(coil);
@@ -401,11 +401,6 @@ void ModbusSlave::writeCoil(int coil, bool on)
             ESP_LOGI(TAG, "Coil %d -> %s %s", coil, coilName(coil), on ? "on" : "off");
         }
         events.setInput(level, Source::Modbus, on);
-    } else if (c == modbus::Coil::AutoClose) {
-        if (on) {
-            gate.post(GateCommand::ToggleAutoClose);
-            ESP_LOGI(TAG, "Coil %d -> %s", coil, coilName(coil));
-        }
     } else if (on) {
         ESP_LOGD(TAG, "Coil %d (%s) not used - ignored", coil, coilName(coil));
     }

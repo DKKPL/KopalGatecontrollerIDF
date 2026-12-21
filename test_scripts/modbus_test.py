@@ -350,7 +350,7 @@ def check_coil_commands(inst, res):
         if r is not None:
             info(f"coil {coil} {what:<28} -> On/off (22) = {on_off(r[0])}")
     write(res, "FC05 coil 1 = 0x0000 (already off: no action)", lambda: inst.write_bit(1, 0, functioncode=5))
-    info("coil 9 (Autoclose) is not sent yet: its gate fix (point 1 in change.md) is not tested on a gate yet")
+    info("coil 9 (Autoclose) is not sent: it is a switch (1 = on, 0 = off), see part 9 in change.md")
 
 
 def continuous_poll(inst):

@@ -11,8 +11,8 @@ enum class Level : uint8_t;   // signals/signals.h
 // Official Modbus numbering for every function code: the enums below list the numbers
 // (1-based), and the request carries number - 1 (register 1 = wire address 0).
 //
-// FC05 writes 0xFF00 = on, 0x0000 = off. Coils 1-4 work like a second contact next to their
-// button on the board: on = held, off = released. Coil 9 toggles auto-close on every on.
+// FC05 writes 0xFF00 = on, 0x0000 = off. Coils 1-4 and 9 work like a second contact next to
+// their button or switch on the board: on = held (switch on), off = released (switch off).
 // FC15 does the same for several coils: bit 1 = on, bit 0 = off.
 // FC01 and FC02 read input registers 1-22 as bits (the coils cannot be read back).
 // FC03 reads back what FC06 writes (official holding registers): 100 raw, 120-126, and 200
@@ -107,13 +107,14 @@ enum class Coil : uint16_t {
     Pedestrian = 4,      ///< Pedestrian held while on
     ReservedFirst = 5,   ///< 5-8 reserved, ignored
     ReservedLast = 8,    ///< last reserved coil
-    AutoClose = 9,       ///< toggle auto-close on every on
+    AutoClose = 9,       ///< auto-close switch: on while on
     Learn = 10,          ///< Learn (reset) button: accepted, not used yet
     AuxIn = 11,          ///< aux input: accepted, not used yet
 };
 
 /**
- * @brief The input a coil holds, as a second contact next to its button on the board (coils 1-4).
+ * @brief The input a coil holds, as a second contact next to its button or switch on the board
+ *        (coils 1-4 and 9).
  * @return false for the other coils
  */
 bool coilInput(Coil coil, Level& level);

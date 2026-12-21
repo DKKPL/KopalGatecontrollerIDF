@@ -34,11 +34,18 @@ int main()
     events.clear(Event::Open);
     events.setInput(Level::OpenHeld, Source::Io, false);
 
-    // Modbus coil 9 toggles auto-close on top of the switch.
-    events.set(Event::AutoCloseToggle);
+    // Modbus coil 9 is a second auto-close switch: auto-close is on while the switch or the coil is on.
+    events.setInput(Level::AutoCloseSwitch, Source::Modbus, true);
     commands.update();
     assert(commands.autoClose);
-    events.set(Event::AutoCloseToggle);
+    events.setInput(Level::AutoCloseSwitch, Source::Modbus, true);   // the same value again: still on
+    commands.update();
+    assert(commands.autoClose);
+    events.setInput(Level::AutoCloseSwitch, Source::Io, true);
+    events.setInput(Level::AutoCloseSwitch, Source::Modbus, false);
+    commands.update();
+    assert(commands.autoClose);   // the switch on the board still holds it
+    events.setInput(Level::AutoCloseSwitch, Source::Io, false);
     commands.update();
     assert(!commands.autoClose);
 }

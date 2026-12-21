@@ -10,18 +10,17 @@ class Events;
 class GateCommands {
 public:
     /**
-     * @brief events: the button levels and press events (set by Io and GateController::post).
+     * @brief events: the button levels and press events (set by Io and Modbus through Events::setInput).
      */
     explicit GateCommands(Events& events);
 
     /**
      * @brief Drop Close, OSC and Pedestrian presses while Open is held; update auto-close
-     *        from the switch and the Modbus toggle.
+     *        from the switch (on the board or Modbus coil 9).
      */
     void update();
 
-    bool autoClose = false;          ///< auto-close on: switch or Modbus (bAutoClose)
-    bool remoteAutoClose = false;    ///< auto-close turned on through Modbus (coil 9)
+    bool autoClose = false;   ///< auto-close on: switch on the board or Modbus coil 9 (bAutoClose)
 
 private:
     Events& events;

@@ -84,7 +84,7 @@ private:
      */
     void handleWriteMultipleCoils(const uint8_t* req, int reqLen);
     /**
-     * @brief Write one coil: 1-4 hold their button while on, 9 toggles auto-close on every on, the rest do nothing.
+     * @brief Write one coil: 1-4 hold their button and 9 the auto-close switch while on; the rest do nothing.
      */
     void writeCoil(int coil, bool on);
     /**
@@ -143,7 +143,7 @@ private:
     // Gate, inputs and settings (owned by main.cpp)
     GateController& gate;
     const Io& io;
-    Events& events;         ///< coils 1-4 report here; registers 1-11 and 18 read the pins
+    Events& events;         ///< coils 1-4 and 9 report here; registers 1-11 and 18 read the pins
     PublicSettings& pub;
     AdvancedSettings& adv;
     ConfigStorage& store;

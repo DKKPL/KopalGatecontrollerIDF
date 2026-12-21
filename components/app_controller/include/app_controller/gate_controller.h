@@ -44,7 +44,7 @@ public:
      */
     void start();
     /**
-     * @brief Ask the gate to do something (open, close, ...): sets the matching event. Safe from any task.
+     * @brief Ask the gate to do something (apply the web settings): sets the matching event. Safe from any task.
      * @return always true (kept for the callers)
      */
     bool post(GateCommand cmd);
