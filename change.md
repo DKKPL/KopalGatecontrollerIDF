@@ -179,13 +179,18 @@ Stappen:
 1. **`signals`** (klaar): onthoudt per ingang of de pin en Modbus ze aan zetten,
    en geeft voor beide dezelfde events. Nog niet in gebruik, dus nog geen ander
    gedrag. Een test op de pc controleert het.
-2. De inputs op het board melden zich via `signals`.
+2. **Inputs op het board** (klaar): melden zich via `signals`. Welk event bij
+   welke ingang hoort, staat nu op één plaats. Alleen `signals` zet nog een
+   level. Het gedrag blijft hetzelfde.
 3. Modbus onthoudt coils 1-4 en meldt aan en uit. Modbus-registers 1-22 tonen
    alleen de pinnen.
 4. Coil 9 wordt een tweede autoclose-schakelaar (aan zolang de coil aan is) in
    plaats van aan/uit wisselen. Nog te bevestigen.
 
-- Stap 1 bouwt, de test op de pc slaagt. Nog **niet** getest op het board.
+- Stap 1 en 2 bouwen, de tests op de pc slagen. Nog **niet** getest op het board.
+- Te testen na stap 2: alle ingangen werken zoals voordien (knoppen, eindeloop,
+  fotocel, veiligheidslijst, koppelalarm, Wi-Fi-schakelaar). Een ingang die al
+  aan staat bij het opstarten geeft geen druk.
 
 ## 10. Volgende stappen
 Bewust nog **niet** gedaan:

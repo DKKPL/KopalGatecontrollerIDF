@@ -131,10 +131,6 @@ public:
     bool getInput(Level level, Source source) const;
 
     /**
-     * @brief Set the level of an input directly, without sources or events; only Io calls this.
-     */
-    void setLevel(Level level, bool on);
-    /**
      * @brief Level of an input now: true when on (button held, switch on, safety triggered, ...).
      */
     bool getLevel(Level level) const;
@@ -145,6 +141,10 @@ private:
      * @return true when the level changed
      */
     bool storeInput(Level level, Source source, bool on);
+    /**
+     * @brief Write the level of an input; only storeInput() calls this.
+     */
+    void setLevel(Level level, bool on);
 
     EventGroupDef_t* group = nullptr;   ///< one bit per Event
     std::atomic<uint32_t> levels{0};    ///< one bit per Level: any source on
