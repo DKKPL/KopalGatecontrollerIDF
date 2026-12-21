@@ -74,7 +74,7 @@ Options:
 
 | Option | Effect |
 |---|---|
-| `--coils` | Also sends the FC05 gate commands. **The gate moves**: it asks first. |
+| `--coils` | Also sends the FC05 gate commands, each as on then off (a button press). **The gate moves**: it asks first. |
 | `--poll` | Shows the 22 board LEDs continuously at the end (Ctrl+C stops). |
 | `--slave N` | Slave address when it is not 55. |
 

@@ -325,8 +325,8 @@ def check_exceptions(inst, res):
                      lambda: inst.read_bits(1, 23, functioncode=1))
     expect_exception(res, "FC02 1-23", EXC_ILLEGAL_ADDRESS,
                      lambda: inst.read_bits(1, 23, functioncode=2))
-    expect_exception(res, "FC05 coil 10", EXC_ILLEGAL_ADDRESS,
-                     lambda: inst.write_bit(10, 1, functioncode=5))
+    expect_exception(res, "FC05 coil 12", EXC_ILLEGAL_ADDRESS,
+                     lambda: inst.write_bit(12, 1, functioncode=5))
     expect_exception(res, "FC16 write multiple (not supported)", EXC_ILLEGAL_FUNCTION,
                      lambda: inst.write_registers(120, [1]))
 
@@ -339,14 +339,17 @@ def check_coil_commands(inst, res):
         return
     steps = [(3, "stop (OSC)"), (1, "Push Open"), (3, "stop (OSC)"), (2, "Push Close"),
              (3, "stop (OSC)"), (4, "Pedestrian"), (3, "stop (OSC)"), (5, "reserved coil 5: no action")]
+    # Coils 1-4 hold their button while on, like the button on the board: press = on, then off.
     for coil, what in steps:
-        if not write(res, f"FC05 coil {coil} {what}", lambda: inst.write_bit(coil, 1, functioncode=5)):
+        if not write(res, f"FC05 coil {coil} {what} (on)", lambda: inst.write_bit(coil, 1, functioncode=5)):
             continue
+        time.sleep(0.3)
+        write(res, f"FC05 coil {coil} {what} (off)", lambda: inst.write_bit(coil, 0, functioncode=5))
         time.sleep(2.0)
         r = call(res, "FC04 22", lambda: inst.read_registers(22, 1, functioncode=4))
         if r is not None:
             info(f"coil {coil} {what:<28} -> On/off (22) = {on_off(r[0])}")
-    write(res, "FC05 coil 1 = 0x0000 (no action)", lambda: inst.write_bit(1, 0, functioncode=5))
+    write(res, "FC05 coil 1 = 0x0000 (already off: no action)", lambda: inst.write_bit(1, 0, functioncode=5))
     info("coil 9 (Autoclose) is not sent yet: its gate fix (point 1 in change.md) is not tested on a gate yet")
 
 

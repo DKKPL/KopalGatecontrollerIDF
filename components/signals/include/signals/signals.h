@@ -17,8 +17,8 @@ enum class Event : uint8_t {
     Close,                   ///< close asked: Close button pressed, Modbus coil 2, or Close held during a wait (bLatchedClosePressed)
     Osc,                     ///< open-stop-close pressed: button or Modbus coil 3 (bLatchedOSCPressed)
     Pedestrian,              ///< Pedestrian pressed: button or Modbus coil 4 (bPedestrianPressed / bLatchedPedestrianPressed)
-    OpenReleased,            ///< Open button released
-    PedestrianReleased,      ///< Pedestrian button released
+    OpenReleased,            ///< Open released: the button and Modbus coil 1 are both off
+    PedestrianReleased,      ///< Pedestrian released: the button and Modbus coil 4 are both off
     AutoCloseSwitchChanged,  ///< auto-close switch turned on or off
     AutoCloseToggle,         ///< Modbus coil 9: toggle auto-close
     LsoChanged,              ///< limit switch open reached or left
@@ -39,10 +39,10 @@ enum class Event : uint8_t {
  * @brief How an input is now: on while any Source has it on (Events::setInput()). Anyone may read it.
  */
 enum class Level : uint8_t {
-    OpenHeld,         ///< Open button held
-    CloseHeld,        ///< Close button held
-    OscHeld,          ///< open-stop-close button held
-    PedestrianHeld,   ///< Pedestrian button held
+    OpenHeld,         ///< Open held: button or Modbus coil 1
+    CloseHeld,        ///< Close held: button or Modbus coil 2
+    OscHeld,          ///< open-stop-close held: button or Modbus coil 3
+    PedestrianHeld,   ///< Pedestrian held: button or Modbus coil 4
     AutoCloseSwitch,  ///< auto-close switch on
     Lso,              ///< limit switch open reached
     Lsc,              ///< limit switch closed reached
@@ -59,7 +59,7 @@ enum class Level : uint8_t {
  */
 enum class Source : uint8_t {
     Io,       ///< the pin on the board (after settling)
-    Modbus,   ///< a Modbus coil
+    Modbus,   ///< Modbus coils 1-4 (FC05/FC15)
     Count,    ///< number of sources. Keep it last.
 };
 
