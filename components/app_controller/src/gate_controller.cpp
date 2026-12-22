@@ -95,6 +95,7 @@ void GateController::publishStatus()
     s.step = step;
     s.teachPhase = teachSeq.getPhase();
     s.position = motion.getPosition();
+    s.openPosition = teach.getPosO();
     s.rpm = motion.getRpm();
     s.speedDuty = motor.getSpeed();
     s.torqueDuty = motor.getTorque();
