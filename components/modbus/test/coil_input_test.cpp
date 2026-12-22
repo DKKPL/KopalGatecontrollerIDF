@@ -18,24 +18,24 @@ static bool inputOf(int coil, Level& level)
 // Coils 1-4 hold the same input as their button on the board.
 static void testButtonCoils()
 {
-    Level level = Level::WifiSwitch;
-    assert(inputOf(1, level) && level == Level::OpenHeld);
-    assert(inputOf(2, level) && level == Level::CloseHeld);
-    assert(inputOf(3, level) && level == Level::OscHeld);
-    assert(inputOf(4, level) && level == Level::PedestrianHeld);
+    Level level = Level::Wifi;
+    assert(inputOf(1, level) && level == Level::Open);
+    assert(inputOf(2, level) && level == Level::Close);
+    assert(inputOf(3, level) && level == Level::Osc);
+    assert(inputOf(4, level) && level == Level::Pedestrian);
 }
 
 // Coil 9 is a second auto-close switch, next to the switch on the board.
 static void testAutoCloseCoil()
 {
-    Level level = Level::WifiSwitch;
-    assert(inputOf(9, level) && level == Level::AutoCloseSwitch);
+    Level level = Level::Wifi;
+    assert(inputOf(9, level) && level == Level::AutoClose);
 }
 
 // The other coils hold no input: 5-8 are reserved, 10 and 11 are not used yet.
 static void testOtherCoils()
 {
-    Level level = Level::WifiSwitch;
+    Level level = Level::Wifi;
     for (int coil : {5, 6, 7, 8, 10, 11}) {
         assert(!inputOf(coil, level));
     }

@@ -395,7 +395,7 @@ void ModbusSlave::handleWriteMultipleCoils(const uint8_t* req, int reqLen)
 void ModbusSlave::writeCoil(int coil, bool on)
 {
     const auto c = static_cast<modbus::Coil>(coil);
-    Level level = Level::OpenHeld;
+    Level level = Level::Open;
     if (modbus::coilInput(c, level)) {
         if (events.getInput(level, Source::Modbus) != on) {
             ESP_LOGI(TAG, "Coil %d -> %s %s", coil, coilName(coil), on ? "on" : "off");

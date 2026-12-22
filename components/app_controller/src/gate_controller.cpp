@@ -27,7 +27,7 @@ GateController::GateController(Io& io, Events& events, Motor& motor, Counter& co
                                const PublicSettings& pub, AdvancedSettings& adv,
                                TeachSettings& teach, ConfigStorage& store, PositionLog& positionLog)
     : io(io), events(events), motor(motor), pub(pub), adv(adv), teach(teach), store(store), positionLog(positionLog),
-      safety(events, adv), safetyActions(motor, io, safety, adv), commands(events), outputs(io, adv),
+      safety(events, adv), safetyActions(motor, io, safety, adv), outputs(io, adv),
       motion(motor, counter, io, adv, events), teachSeq(*this), lockTimer(events), lightTimer(events), maxRunTimer(events),
       simOpenTimer(events), autoCloseTimer(events), untilStandstillTimer(events, Event::Tick), startTimer(events)
 {
@@ -103,7 +103,7 @@ void GateController::publishStatus()
     s.locked = outputs.isLocked();
     s.flash = outputs.isFlashOn();
     s.passageLight = outputs.isPassageLightOn();
-    s.autoClose = commands.autoClose;
+    s.autoClose = events.getLevel(Level::AutoClose);
     s.pedestrianMode = pedestrianMode;
     s.completeOpen = completeOpen;
     s.completeClose = completeClose;
@@ -161,7 +161,7 @@ void GateController::normalOperation()
     // Main operation loop: read inputs, update state, dispatch the state handler, sleep until an event.
     while (!restartRequested) {
         // Inputs: button levels; presses stay set as events until a state clears them
-        commands.update();
+        dropPressesWhileOpenHeld();
         applySettingsIfAsked();   // was PollRemoteCommands(); ProcessModbusCli/DrainMbLog -> Modbus task
         events.clearMask(kWakeOnly);   // these only wake the gate; but are not handles really
 
@@ -456,7 +456,7 @@ void GateController::standstillAction()
     updateLockAndLight();
 
     // While auto-close is on and SF_C is triggered, the lock and light wait; they count again from when it clears.
-    const bool holdIdle = commands.autoClose && !safety.closeOk();
+    const bool holdIdle = events.getLevel(Level::AutoClose) && !safety.closeOk();
     if (holdIdle) {
         lockTimer.stop();
         lightTimer.stop();
@@ -472,27 +472,60 @@ void GateController::standstillAction()
     }
 }
 
-// Auto-close is on, its timer ran out and nothing blocks it (photocell, Open, not at a full stop position).
-bool GateController::autoCloseDue() const
+// What auto-close may do now, apart from the delay.
+AutoCloseMove GateController::autoCloseMove() const
 {
     // Auto-close is switched off
-    if (!commands.autoClose) {
-        return false;
+    if (!events.getLevel(Level::AutoClose)) {
+        return AutoCloseMove::None;
+    }
+    // Only after a normal stop, not while moving or in a safety state
+    if (step != MainLoopStep::OpeningNormalStop && step != MainLoopStep::ClosingNormalStop) {
+        return AutoCloseMove::None;
     }
     // The gate may not close (photocell)
     if (!safety.closeOk()) {
-        return false;
-    }
-    // The gate is not fully open (LSO) and not at the pedestrian position
-    if (!lsoActivated && checkPedestrianDirection() != 0) {
-        return false;
+        return AutoCloseMove::None;
     }
     // Open is held or pressed
-    if (events.getLevel(Level::OpenHeld) || events.isSet(Event::Open)) {
+    if (events.getLevel(Level::Open) || events.isSet(Event::Open)) {
+        return AutoCloseMove::None;
+    }
+    // Pedestrian is held: only from fully open down to the pedestrian position, else stay
+    if (events.getLevel(Level::Pedestrian)) {
+        const bool openAbovePedestrian = step == MainLoopStep::OpeningNormalStop && lsoActivated &&
+                                         checkPedestrianDirection() == 1;
+        return openAbovePedestrian ? AutoCloseMove::ToPedestrian : AutoCloseMove::None;
+    }
+    // Close fully from fully open (LSO) or from the pedestrian position, not from a stop halfway
+    if (lsoActivated || checkPedestrianDirection() == 0) {
+        return AutoCloseMove::Full;
+    }
+    return AutoCloseMove::None;
+}
+
+// The auto-close delay ran out: start the move autoCloseMove() allows.
+bool GateController::startAutoCloseIfDue()
+{
+    if (!autoCloseTimer.isDue()) {
         return false;
     }
-    // The auto-close time ran out
-    return autoCloseTimer.isDue();
+    switch (autoCloseMove()) {
+    case AutoCloseMove::None:
+        return false;
+    case AutoCloseMove::ToPedestrian:
+        events.clear(Event::Osc);
+        atPedestrianPosition = false;
+        pedestrianMode = true;
+        goTo(MainLoopStep::Closing, "Auto-close to pedestrian position (pedestrian held)");
+        return true;
+    case AutoCloseMove::Full:
+        events.clear(Event::Osc);
+        pedestrianMode = false;   // may be left on from when Pedestrian was still held
+        goTo(MainLoopStep::Closing, "Auto-close triggered");
+        return true;
+    }
+    return false;
 }
 
 // Button presses while stopped (priority: Open, Close, OSC, Pedestrian). OSC goes the other way.
@@ -506,7 +539,7 @@ void GateController::handleStopPresses(bool opening)
         if (!lsoActivated) {   // only if the gate is not fully open
             events.clear(Event::Osc);   // new movement starts: drop pending OSC
             events.clear(Event::Close); // open wins: a kept Close would stop the opening at once
-            if (checkPedestrianDirection() == -1 && events.getLevel(Level::PedestrianHeld)) {
+            if (checkPedestrianDirection() == -1 && events.getLevel(Level::Pedestrian)) {
                 pedestrianMode = true;
             }
             goTo(MainLoopStep::Opening, "Open button pressed");
@@ -524,7 +557,7 @@ void GateController::handleStopPresses(bool opening)
             return;
         }
         events.clear(Event::Osc);   // close wins, drop any pending OSC
-        if (checkPedestrianDirection() == 1 && events.getLevel(Level::PedestrianHeld)) {
+        if (checkPedestrianDirection() == 1 && events.getLevel(Level::Pedestrian)) {
             pedestrianMode = true;
         }
         goTo(MainLoopStep::Closing, "Close button pressed");
@@ -537,7 +570,7 @@ void GateController::handleStopPresses(bool opening)
         events.clear(Event::Osc);
 
         const int pedDir = checkPedestrianDirection();
-        if ((pedDir == -1 || pedDir == 1) && events.getLevel(Level::PedestrianHeld)) {
+        if ((pedDir == -1 || pedDir == 1) && events.getLevel(Level::Pedestrian)) {
             pedestrianMode = true;
         }
         goTo(getMoveStep(!opening), "OSC button pressed");   // OSC: the other way
@@ -560,7 +593,7 @@ void GateController::runClosingNormalStop()
     // so make one press, once, after teach or power-up. Then the gate opens to the pedestrian position.
     // This must be in run, not in enter: at power-up enter runs while teach is still busy, and
     // normalOperation() clears all events after that, so the press would be lost.
-    if (closeAfterTeach && events.getLevel(Level::PedestrianHeld) && !commands.autoClose) {
+    if (closeAfterTeach && events.getLevel(Level::Pedestrian) && !events.getLevel(Level::AutoClose)) {
         events.set(Event::Pedestrian);
     }
     closeAfterTeach = false;
@@ -606,13 +639,7 @@ void GateController::runClosingNormalStop()
     updateAutoCloseTimer();
 
     // Auto-close
-    if (autoCloseDue()) {
-        if (events.getLevel(Level::PedestrianHeld)) {
-            return;   // no auto-close while pedestrian is held
-        }
-        events.clear(Event::Osc);
-        pedestrianMode = false;   // may be left on from when Pedestrian was still held
-        goTo(MainLoopStep::Closing, "Auto-close triggered");
+    if (startAutoCloseIfDue()) {
         return;
     }
 
@@ -637,20 +664,7 @@ void GateController::runOpeningNormalStop()
     updateAutoCloseTimer();
 
     // Auto-close
-    if (autoCloseDue()) {
-        if (events.getLevel(Level::PedestrianHeld)) {
-            // Pedestrian held and above the pedestrian position: auto-close only down to it
-            if (checkPedestrianDirection() == 1) {
-                events.clear(Event::Osc);
-                atPedestrianPosition = false;
-                pedestrianMode = true;
-                goTo(MainLoopStep::Closing, "Auto-close to pedestrian position (pedestrian held)");
-            }
-            return;   // already at the pedestrian position (or below): stay there
-        }
-        events.clear(Event::Osc);
-        pedestrianMode = false;   // may be left on from when Pedestrian was still held
-        goTo(MainLoopStep::Closing, "Auto-close triggered");
+    if (startAutoCloseIfDue()) {
         return;
     }
 
@@ -680,7 +694,7 @@ void GateController::runSafetyStop(bool opening)
     const bool wait = opening ? adv.getWaitSoDo() : adv.getWaitScDc();
     if (!wait) {
         // Closing from the pedestrian position with pedestrian held: keep pedestrian mode for the reopen
-        if (!opening && atPedestrianPosition && events.getLevel(Level::PedestrianHeld)) {
+        if (!opening && atPedestrianPosition && events.getLevel(Level::Pedestrian)) {
             pedestrianMode = true;
         }
         // Pedestrian mode only when the pedestrian position lies ahead in the reverse direction;
@@ -843,7 +857,6 @@ void GateController::stopMotor(bool forceStop)
 
     maxRunTimer.stop();
     startIdleTimers();
-    autoCloseTimer.start(static_cast<uint32_t>(pub.getAutoCloseDelay()) * 1000);
 
     if (forceStop) {
         ESP_LOGI(TAG, "Force stop executed");
@@ -949,7 +962,7 @@ void GateController::updatePedestrianMode()
 {
     if (checkPedestrianDirection() == 0) {   // at the pedestrian position (within the margin)
         pedestrianMode = false;
-    } else if (events.getLevel(Level::PedestrianHeld)) {
+    } else if (events.getLevel(Level::Pedestrian)) {
         pedestrianMode = true;
     }
 }
@@ -991,13 +1004,23 @@ bool GateController::ensureSafetyAndResume(Direction direction)
     return false;
 }
 
+// While Open is held, a new Close, OSC or Pedestrian press does not count (Open wins).
+void GateController::dropPressesWhileOpenHeld()
+{
+    if (events.getLevel(Level::Open)) {
+        events.clear(Event::Close);
+        events.clear(Event::Osc);
+        events.clear(Event::Pedestrian);
+    }
+}
+
 // Start the safety wait: from now on only presses made during the wait count.
 void GateController::startSafetyWait()
 {
     waitingForSafeties = true;
     // Pedestrian is kept: Closing sets it itself when the photocell trips in the pedestrian zone (back to that position after the wait)
     events.clearMask(kStatePresses & ~Events::bit(Event::Pedestrian));
-    commands.update();
+    dropPressesWhileOpenHeld();
 }
 
 bool GateController::allSafetiesOkAgain()
@@ -1013,12 +1036,8 @@ bool GateController::allSafetiesOkAgain()
 
 void GateController::updateAutoCloseTimer()
 {
-    const bool pedestrianBlocked = events.getLevel(Level::PedestrianHeld) &&
-        (step == MainLoopStep::ClosingNormalStop || checkPedestrianDirection() == 0);
-    const bool blocked = !safety.closeOk() || events.getLevel(Level::OpenHeld) ||
-        events.isSet(Event::Open) || pedestrianBlocked;
-    if (!commands.autoClose || blocked) {
-        autoCloseTimer.stop();   // counts again from the start once it is free
+    if (autoCloseMove() == AutoCloseMove::None) {
+        autoCloseTimer.stop();   // counts again from the start once a move is allowed
     } else if (!autoCloseTimer.isRunning() && !autoCloseTimer.isDue()) {
         autoCloseTimer.start(static_cast<uint32_t>(pub.getAutoCloseDelay()) * 1000);
     }

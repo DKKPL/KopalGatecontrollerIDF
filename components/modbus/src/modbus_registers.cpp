@@ -46,17 +46,17 @@ int ModbusSlave::readInputRegister(int addr, const GateStatus& st)
     // PCB input LEDs, 1 = LED on. The LED is on when the pin is low, except the safety strip.
     // The inputs read their debounced pin only, not the Modbus coils; the LED meaning stays the
     // same, so inputs whose level is active-high (limit switches, photocell, torque) read !level.
-    case Register::PushOpen: return events.getInput(Level::OpenHeld, Source::Io);           // GPIO10
-    case Register::PushClose: return events.getInput(Level::CloseHeld, Source::Io);         // GPIO12
-    case Register::PushOsc: return events.getInput(Level::OscHeld, Source::Io);             // GPIO11
-    case Register::Pedestrian: return events.getInput(Level::PedestrianHeld, Source::Io);   // GPIO13
-    case Register::LimitOpen: return !events.getInput(Level::Lso, Source::Io);              // GPIO8
-    case Register::LimitClose: return !events.getInput(Level::Lsc, Source::Io);             // GPIO9
-    case Register::Photocell: return !events.getInput(Level::Photocell, Source::Io);        // GPIO48
-    case Register::SafetyStrip: return !events.getInput(Level::SafetyEdge, Source::Io);     // GPIO1, LED on when high
-    case Register::AutoClose: return events.getInput(Level::AutoCloseSwitch, Source::Io);   // GPIO14
-    case Register::Learn: return events.getInput(Level::LearnHeld, Source::Io);             // GPIO2
-    case Register::AuxIn: return events.getInput(Level::AuxIn, Source::Io);                 // GPIO35
+    case Register::PushOpen: return events.getInput(Level::Open, Source::Io);              // GPIO10
+    case Register::PushClose: return events.getInput(Level::Close, Source::Io);            // GPIO12
+    case Register::PushOsc: return events.getInput(Level::Osc, Source::Io);                // GPIO11
+    case Register::Pedestrian: return events.getInput(Level::Pedestrian, Source::Io);      // GPIO13
+    case Register::LimitOpen: return !events.getInput(Level::Lso, Source::Io);             // GPIO8
+    case Register::LimitClose: return !events.getInput(Level::Lsc, Source::Io);            // GPIO9
+    case Register::Photocell: return !events.getInput(Level::Photocell, Source::Io);       // GPIO48
+    case Register::SafetyStrip: return !events.getInput(Level::SafetyEdge, Source::Io);    // GPIO1, LED on when high
+    case Register::AutoClose: return events.getInput(Level::AutoClose, Source::Io);        // GPIO14
+    case Register::Learn: return events.getInput(Level::Learn, Source::Io);                // GPIO2
+    case Register::AuxIn: return events.getInput(Level::AuxIn, Source::Io);                // GPIO35
 
     // PCB output LEDs. Reading an output pin back was unreliable on nanoFramework
     // (it reads the pad, not the latch), so the gate's own state is used.

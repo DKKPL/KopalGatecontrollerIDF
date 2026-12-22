@@ -8,7 +8,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#include "app_controller/gate_commands.h"
 #include "app_controller/gate_outputs.h"
 #include "app_controller/gate_types.h"
 #include "app_controller/teach.h"
@@ -175,9 +174,14 @@ private:
      */
     void standstillAction();
     /**
-     * @brief Auto-close is on, its timer ran out and nothing blocks it.
+     * @brief What auto-close may do now: the one place for the auto-close and Pedestrian rules.
      */
-    bool autoCloseDue() const;
+    AutoCloseMove autoCloseMove() const;
+    /**
+     * @brief When the auto-close delay ran out: start the move autoCloseMove() allows.
+     * @return true when the gate starts closing
+     */
+    bool startAutoCloseIfDue();
     /**
      * @brief Button presses while stopped (priority: Open, Close, OSC, Pedestrian). OSC goes the other way.
      */
@@ -258,11 +262,15 @@ private:
      */
     bool allSafetiesOkAgain();
     /**
+     * @brief Drop Close, OSC and Pedestrian presses while Open is held (Open wins).
+     */
+    void dropPressesWhileOpenHeld();
+    /**
      * @brief Re-apply the motor-disable setting when the web page saved the settings (was PollRemoteCommands).
      */
     void applySettingsIfAsked();
     /**
-     * @brief Stop or start the auto-close delay from the switch, the safeties and the held buttons.
+     * @brief Run the auto-close delay while autoCloseMove() allows a move, else stop it.
      */
     void updateAutoCloseTimer();
     /**
@@ -303,7 +311,6 @@ private:
     // Parts
     SafetyMonitor safety;
     SafetyActions safetyActions;
-    GateCommands commands;
     GateOutputs outputs;
     Motion motion;           ///< position, speed zones, ramp and trace of the motor
     TeachSequence teachSeq;
@@ -339,7 +346,7 @@ private:
     EventTimer lightTimer;           ///< passage light delay after a stop
     EventTimer maxRunTimer;          ///< longest time one movement may run
     EventTimer simOpenTimer;         ///< duration test: delay before the simulated open
-    EventTimer autoCloseTimer;       ///< auto-close delay; counts while auto-close is on and nothing blocks it
+    EventTimer autoCloseTimer;       ///< auto-close delay; counts while autoCloseMove() allows a move
     EventTimer untilStandstillTimer; ///< sets Event::Tick every 10 ms in a NormalStop state until the motor stands still
     EventTimer startTimer;           ///< startMotor(): pre-warning time, then the unlock move time
 

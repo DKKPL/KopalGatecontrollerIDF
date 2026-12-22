@@ -71,6 +71,15 @@ enum class GateCommand : uint8_t {
 };
 
 /**
+ * @brief What auto-close may do right now.
+ */
+enum class AutoCloseMove : uint8_t {
+    None,          ///< nothing: the auto-close delay does not run
+    ToPedestrian,  ///< close down to the pedestrian position (fully open, Pedestrian held)
+    Full,          ///< close fully
+};
+
+/**
  * @brief Snapshot of the gate, refreshed by the gate task every loop.
  */
 struct GateStatus {
