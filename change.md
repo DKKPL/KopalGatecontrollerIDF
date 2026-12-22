@@ -243,6 +243,10 @@ ringbuffer in een eigen stuk flash (`poslog`). We doen dit in 7 kleine stappen.
    `begin()` slaat half geschreven plaatsen over en maakt een onderbroken wisbeurt af.
    Is er geen lege plaats meer, dan bewaart `write()` niets en blijft de oude data heel.
    **Gedrag:** niets verandert, de poort gebruikt de klasse nog niet.
+4. **Uitlopen meetellen** (klaar): na het stoppen rolt de poort nog even door.
+   `untilStandstillAction()` las die pulsen wel, maar telde ze niet bij de positie.
+   Nu wel. De log toont de positie bij het stoppen en bij stilstand.
+   **Gedrag:** de positie na een stop klopt beter. De poort rijdt en stopt zoals voorheen.
 
 - Stap 1 is geflasht en start op (2026-12-22): de opstartlog toont 8 MB en de
   partitie `poslog` van 1 MB, en de instellingen worden nog gelezen. Nog **niet**
@@ -257,6 +261,12 @@ ringbuffer in een eigen stuk flash (`poslog`). We doen dit in 7 kleine stappen.
   herstart komt het laatste terug. Een sector wissen duurt ongeveer 40 ms, schrijven
   0,26 ms (hoogstens 1,4 ms). Nog **niet** getest: de stroom echt uittrekken tijdens
   het schrijven of wissen.
+- Stap 4 bouwt en start op het board, maar is **niet** getest met een echte poort. Te
+  testen: stoppen op volle snelheid, open en dicht. Bij openen moet de positie bij
+  stilstand gelijk of hoger zijn dan bij de stop, bij sluiten gelijk of lager.
+  In de opname van 18-12 kwamen er na een trage stop geen pulsen meer bij.
+- Let op voor stap 5: stilstand is nu "10 ms geen puls". Bij traag uitrollen zit er
+  meer tijd tussen de pulsen, dus voor het bewaren en wissen is langer wachten nodig.
 - Flashen **zonder** de hele chip te wissen, anders zijn de instellingen en teach weg.
 
 ## 11. Volgende stappen

@@ -426,11 +426,12 @@ bool GateController::untilStandstillAction()
         return true;
     }
     if (untilStandstillTimer.isDue()) {
-        if (motion.readEncoder(true, false) > 0) {
+        if (motion.readEncoder(true, true) > 0) {   // the run-out counts for the position too
             untilStandstillTimer.start(kPollIntervalMs);
             return true;
         }
         untilStandstillTimer.stop();
+        ESP_LOGI(TAG, "Standstill at position %lld", static_cast<long long>(motion.getPosition()));
     }
     return false;
 }
@@ -821,7 +822,7 @@ void GateController::stopMotor(bool forceStop)
     if (forceStop) {
         ESP_LOGI(TAG, "Force stop executed");
     } else {
-        ESP_LOGI(TAG, "Normal stop executed");
+        ESP_LOGI(TAG, "Normal stop executed at position %lld", static_cast<long long>(motion.getPosition()));
     }
 }
 
