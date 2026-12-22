@@ -472,29 +472,6 @@ void GateController::standstillAction()
     }
 }
 
-// Auto-close is on, its timer ran out and nothing blocks it (photocell, Open, not at a full stop position).
-bool GateController::autoCloseDue() const
-{
-    // Auto-close is switched off
-    if (!events.getLevel(Level::AutoClose)) {
-        return false;
-    }
-    // The gate may not close (photocell)
-    if (!safety.closeOk()) {
-        return false;
-    }
-    // The gate is not fully open (LSO) and not at the pedestrian position
-    if (!lsoActivated && checkPedestrianDirection() != 0) {
-        return false;
-    }
-    // Open is held or pressed
-    if (events.getLevel(Level::Open) || events.isSet(Event::Open)) {
-        return false;
-    }
-    // The auto-close time ran out
-    return autoCloseTimer.isDue();
-}
-
 // What auto-close may do now, apart from the delay.
 AutoCloseMove GateController::autoCloseMove() const
 {
@@ -525,6 +502,30 @@ AutoCloseMove GateController::autoCloseMove() const
         return AutoCloseMove::Full;
     }
     return AutoCloseMove::None;
+}
+
+// The auto-close delay ran out: start the move autoCloseMove() allows.
+bool GateController::startAutoCloseIfDue()
+{
+    if (!autoCloseTimer.isDue()) {
+        return false;
+    }
+    switch (autoCloseMove()) {
+    case AutoCloseMove::None:
+        return false;
+    case AutoCloseMove::ToPedestrian:
+        events.clear(Event::Osc);
+        atPedestrianPosition = false;
+        pedestrianMode = true;
+        goTo(MainLoopStep::Closing, "Auto-close to pedestrian position (pedestrian held)");
+        return true;
+    case AutoCloseMove::Full:
+        events.clear(Event::Osc);
+        pedestrianMode = false;   // may be left on from when Pedestrian was still held
+        goTo(MainLoopStep::Closing, "Auto-close triggered");
+        return true;
+    }
+    return false;
 }
 
 // Button presses while stopped (priority: Open, Close, OSC, Pedestrian). OSC goes the other way.
@@ -638,13 +639,7 @@ void GateController::runClosingNormalStop()
     updateAutoCloseTimer();
 
     // Auto-close
-    if (autoCloseDue()) {
-        if (events.getLevel(Level::Pedestrian)) {
-            return;   // no auto-close while pedestrian is held
-        }
-        events.clear(Event::Osc);
-        pedestrianMode = false;   // may be left on from when Pedestrian was still held
-        goTo(MainLoopStep::Closing, "Auto-close triggered");
+    if (startAutoCloseIfDue()) {
         return;
     }
 
@@ -669,20 +664,7 @@ void GateController::runOpeningNormalStop()
     updateAutoCloseTimer();
 
     // Auto-close
-    if (autoCloseDue()) {
-        if (events.getLevel(Level::Pedestrian)) {
-            // Pedestrian held and above the pedestrian position: auto-close only down to it
-            if (checkPedestrianDirection() == 1) {
-                events.clear(Event::Osc);
-                atPedestrianPosition = false;
-                pedestrianMode = true;
-                goTo(MainLoopStep::Closing, "Auto-close to pedestrian position (pedestrian held)");
-            }
-            return;   // already at the pedestrian position (or below): stay there
-        }
-        events.clear(Event::Osc);
-        pedestrianMode = false;   // may be left on from when Pedestrian was still held
-        goTo(MainLoopStep::Closing, "Auto-close triggered");
+    if (startAutoCloseIfDue()) {
         return;
     }
 
@@ -875,7 +857,6 @@ void GateController::stopMotor(bool forceStop)
 
     maxRunTimer.stop();
     startIdleTimers();
-    autoCloseTimer.start(static_cast<uint32_t>(pub.getAutoCloseDelay()) * 1000);
 
     if (forceStop) {
         ESP_LOGI(TAG, "Force stop executed");
@@ -1055,12 +1036,8 @@ bool GateController::allSafetiesOkAgain()
 
 void GateController::updateAutoCloseTimer()
 {
-    const bool pedestrianBlocked = events.getLevel(Level::Pedestrian) &&
-        (step == MainLoopStep::ClosingNormalStop || checkPedestrianDirection() == 0);
-    const bool blocked = !safety.closeOk() || events.getLevel(Level::Open) ||
-        events.isSet(Event::Open) || pedestrianBlocked;
-    if (!events.getLevel(Level::AutoClose) || blocked) {
-        autoCloseTimer.stop();   // counts again from the start once it is free
+    if (autoCloseMove() == AutoCloseMove::None) {
+        autoCloseTimer.stop();   // counts again from the start once a move is allowed
     } else if (!autoCloseTimer.isRunning() && !autoCloseTimer.isDue()) {
         autoCloseTimer.start(static_cast<uint32_t>(pub.getAutoCloseDelay()) * 1000);
     }
