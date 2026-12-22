@@ -77,6 +77,7 @@ struct GateStatus {
     MainLoopStep step = MainLoopStep::Teach;
     TeachPhase teachPhase = TeachPhase::CloseToLimit;
     int64_t position = 0;          ///< counterTotal, pulses (0 = closed)
+    int64_t openPosition = 0;      ///< taught open position, pulses (0 = not taught)
     float rpm = 0.0f;
     float speedDuty = 0.0f;
     float torqueDuty = 0.0f;

@@ -21,10 +21,20 @@ public:
      */
     void run();
     /**
-     * @brief After power-up: use the limit switches to know where the gate is,
+     * @brief After power-up: use the limit switches or the saved position to know where the gate is,
      *        or close carefully until the close limit is reached (was ReestablishGatePosition).
      */
     void reestablishGatePosition();
+
+    /**
+     * @brief Whether the gate can start from the saved position after power-up, without homing.
+     */
+    bool isSavedPositionUsable() const;
+
+    /**
+     * @brief Log how far the saved position is from the real one.
+     */
+    void logSavedPosition(int64_t realPosition) const;
     /**
      * @brief When the reset button is held at power-up, forget the taught positions
      *        so the gate teaches again (was State_CheckLearn).

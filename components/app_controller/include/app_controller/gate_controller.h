@@ -25,6 +25,7 @@ class PublicSettings;
 class AdvancedSettings;
 class TeachSettings;
 class ConfigStorage;
+class PositionLog;
 
 /**
  * @brief The gate state machine: decides when the gate opens, stops and closes
@@ -37,7 +38,7 @@ public:
      */
     GateController(Io& io, Events& events, Motor& motor, Counter& counter,
                    const PublicSettings& pub, AdvancedSettings& adv,
-                   TeachSettings& teach, ConfigStorage& store);
+                   TeachSettings& teach, ConfigStorage& store, PositionLog& positionLog);
 
     /**
      * @brief Start the gate task; from then on the gate runs by itself (was Main).
@@ -297,6 +298,7 @@ private:
     AdvancedSettings& adv;
     TeachSettings& teach;
     ConfigStorage& store;
+    PositionLog& positionLog;   ///< saved position, to know it after a power cut
 
     // Parts
     SafetyMonitor safety;

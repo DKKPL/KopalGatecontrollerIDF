@@ -93,6 +93,9 @@ enum class Register : uint16_t {
     AutoRedirectEnabled = 124,   ///< not implemented, reads 0, write echo only
     StopCount = 125,             ///< cycles; read only (FC06 answers exception 02)
     GatePassageMeters = 126,     ///< not implemented, reads 0, write echo only
+    // Gate position, FC04 only; 65535 = not known (teach or homing)
+    PositionPercent = 130,       ///< 0 = closed, 100 = open
+    PositionCm = 131,            ///< cm from closed
     // CLI
     Cli = 200,                   ///< FC04: status (CliStatus), FC03: last code, FC06: run a CliCode, 0 = acknowledge
 };

@@ -1,5 +1,6 @@
 #include "modbus/modbus_registers.h"
 
+#include <algorithm>
 #include <cinttypes>
 
 #include "app_controller/gate_controller.h"
@@ -23,7 +24,18 @@ static const char* boolText(bool v)
     return v ? "True" : "False";
 }
 
-// FC04 input register: 1-22 peripherals, 100 test register (inverted), 200 CLI status;
+// Gate position in hundredths of a distance in pulses: % of the open position, or cm of one meter.
+// 65535 = not known: before or during teach, during homing, or when the distance is not set.
+static int positionInHundredths(const GateStatus& st, double pulses)
+{
+    if (st.step == MainLoopStep::Teach || st.openPosition <= 0 || pulses <= 0.0) {
+        return 0xFFFF;
+    }
+    const int64_t position = std::clamp<int64_t>(st.position, 0, st.openPosition);
+    return static_cast<int>(position * 100 / pulses);
+}
+
+// FC04 input register: 1-22 peripherals, 100 test register (inverted), 130-131 gate position, 200 CLI status;
 // the identification and the settings are shared with FC03.
 int ModbusSlave::readInputRegister(int addr, const GateStatus& st)
 {
@@ -62,6 +74,9 @@ int ModbusSlave::readInputRegister(int addr, const GateStatus& st)
     case Register::Speed: return 0x0000;
     case Register::DirectionReq: return st.actualDirectionOpening;       // GPIO40
     case Register::OnOff: return st.moving;                              // GPIO41
+
+    case Register::PositionPercent: return positionInHundredths(st, static_cast<double>(st.openPosition));
+    case Register::PositionCm: return positionInHundredths(st, adv.getPulsesPerMeter());
 
     case Register::TestRegister: return static_cast<uint16_t>(~testRegister & 0xFFFF);
     case Register::Cli: return static_cast<uint16_t>(cliStatus);   // CLI status

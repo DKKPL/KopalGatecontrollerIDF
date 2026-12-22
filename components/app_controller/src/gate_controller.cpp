@@ -1,7 +1,10 @@
 #include "app_controller/gate_controller.h"
 
+#include <cstdlib>
+
 #include "config/advanced_settings.h"
 #include "config/config_storage.h"
+#include "config/position_log.h"
 #include "config/public_settings.h"
 #include "config/teach_settings.h"
 #include "esp_log.h"
@@ -12,6 +15,8 @@
 
 static const char* TAG = "gate";
 
+static constexpr int64_t kPositionSavePulses = 20;   // while moving: save the position after this distance
+
 // Presses that wait (set) until a state function handles and clears them.
 static const uint32_t kStatePresses = Events::bit(Event::Osc) | Events::bit(Event::Pedestrian) |
                                       Events::bit(Event::Open) | Events::bit(Event::Close);
@@ -20,8 +25,8 @@ static const uint32_t kWakeOnly = kAllEvents & ~kStatePresses & ~Events::bit(Eve
 
 GateController::GateController(Io& io, Events& events, Motor& motor, Counter& counter,
                                const PublicSettings& pub, AdvancedSettings& adv,
-                               TeachSettings& teach, ConfigStorage& store)
-    : io(io), events(events), motor(motor), pub(pub), adv(adv), teach(teach), store(store),
+                               TeachSettings& teach, ConfigStorage& store, PositionLog& positionLog)
+    : io(io), events(events), motor(motor), pub(pub), adv(adv), teach(teach), store(store), positionLog(positionLog),
       safety(events, adv), safetyActions(motor, io, safety, adv), commands(events), outputs(io, adv),
       motion(motor, counter, io, adv, events), teachSeq(*this), lockTimer(events), lightTimer(events), maxRunTimer(events),
       simOpenTimer(events), autoCloseTimer(events), untilStandstillTimer(events, Event::Tick), startTimer(events)
@@ -90,6 +95,7 @@ void GateController::publishStatus()
     s.step = step;
     s.teachPhase = teachSeq.getPhase();
     s.position = motion.getPosition();
+    s.openPosition = teach.getPosO();
     s.rpm = motion.getRpm();
     s.speedDuty = motor.getSpeed();
     s.torqueDuty = motor.getTorque();
@@ -213,11 +219,13 @@ void GateController::enterState(MainLoopStep state)
     case MainLoopStep::SafetyCloseAfterClosing:
     case MainLoopStep::SafetyOpenAfterOpening:
         stopMotor();
+        positionLog.write(motion.getPosition(), true);   // not certain: the gate may still roll on or back off
         waitingForSafeties = false;
         break;
     case MainLoopStep::SafetyOpenCloseAfterClosing:
     case MainLoopStep::SafetyOpenCloseAfterOpening:
         stopMotor(true);                              // safety edge: force stop
+        positionLog.write(motion.getPosition(), true);   // not certain, see above
         waitingForSafeties = false;
         break;
     default:
@@ -291,6 +299,10 @@ void GateController::runMoving(bool opening)
     if (motion.getMoving()) {
         motion.readEncoder(true, true);
         checkMaxRunTimeExceeded();
+
+        if (std::abs(motion.getPosition() - positionLog.getPosition()) >= kPositionSavePulses) {
+            positionLog.write(motion.getPosition(), true);
+        }
 
         const int64_t now = nowMs();
         if (now - lastProgressLogMs >= 2000) {
@@ -426,11 +438,14 @@ bool GateController::untilStandstillAction()
         return true;
     }
     if (untilStandstillTimer.isDue()) {
-        if (motion.readEncoder(true, false) > 0) {
+        if (motion.readEncoder(true, true) > 0) {   // the run-out counts for the position too
             untilStandstillTimer.start(kPollIntervalMs);
             return true;
         }
         untilStandstillTimer.stop();
+        ESP_LOGI(TAG, "Standstill at position %lld", static_cast<long long>(motion.getPosition()));
+        positionLog.write(motion.getPosition(), motion.isPositionUncertain());   // "stopped" only when it is exact
+        positionLog.eraseAhead();   // after the save, so a power cut now does no harm
     }
     return false;
 }
@@ -596,6 +611,7 @@ void GateController::runClosingNormalStop()
             return;   // no auto-close while pedestrian is held
         }
         events.clear(Event::Osc);
+        pedestrianMode = false;   // may be left on from when Pedestrian was still held
         goTo(MainLoopStep::Closing, "Auto-close triggered");
         return;
     }
@@ -633,6 +649,7 @@ void GateController::runOpeningNormalStop()
             return;   // already at the pedestrian position (or below): stay there
         }
         events.clear(Event::Osc);
+        pedestrianMode = false;   // may be left on from when Pedestrian was still held
         goTo(MainLoopStep::Closing, "Auto-close triggered");
         return;
     }
@@ -691,6 +708,7 @@ void GateController::runSafetyEdgeStop(bool opening)
 
     // A press during the wait decides (priority: Open, Close, OSC, Pedestrian)
     if (events.isSet(Event::Open)) {
+        pedestrianMode = false;
         atPedestrianPosition = false;
         events.clear(Event::Open);
         events.clear(Event::Osc);   // open wins: a kept OSC or Close would stop the opening at once
@@ -699,6 +717,7 @@ void GateController::runSafetyEdgeStop(bool opening)
         return;
     }
     if (events.isSet(Event::Close)) {
+        pedestrianMode = false;
         atPedestrianPosition = false;
         events.clear(Event::Close);
         events.clear(Event::Osc);   // close wins: a kept OSC would stop the closing at once
@@ -706,6 +725,7 @@ void GateController::runSafetyEdgeStop(bool opening)
         return;
     }
     if (events.isSet(Event::Osc)) {
+        pedestrianMode = false;
         atPedestrianPosition = false;
         events.clear(Event::Osc);
         goTo(MainLoopStep::Opening, "OSC button pressed after safety");
@@ -721,6 +741,10 @@ void GateController::runSafetyEdgeStop(bool opening)
     // No press: reverse, or resume / stop as set
     const bool wait = opening ? adv.getWaitSocDo() : adv.getWaitSocDc();
     if (!wait) {
+        // Pedestrian mode only when the pedestrian position lies ahead in the reverse direction (as in runSafetyStop)
+        if (pedestrianMode && checkPedestrianDirection() != (opening ? 1 : -1)) {
+            pedestrianMode = false;
+        }
         goTo(getMoveStep(!opening), "Safety edge: reverse");
     } else {
         goTo(adv.getSafetyResume() ? getMoveStep(opening) : getStopStep(opening), "Safety edge clear");
@@ -786,6 +810,9 @@ void GateController::startMotor(Direction direction)
     }
     motion.setOpenPosition(teach.getPosO());
     motion.start(direction, profile, pedestrianMode ? pedestrianPulses() : Motion::kNoTarget);
+    if (step != MainLoopStep::Teach) {   // during teach and homing the position is not known yet
+        positionLog.write(motion.getPosition(), true);
+    }
     ESP_LOGI(TAG, "Motor started.");
 
     // 5. Timers
@@ -821,7 +848,7 @@ void GateController::stopMotor(bool forceStop)
     if (forceStop) {
         ESP_LOGI(TAG, "Force stop executed");
     } else {
-        ESP_LOGI(TAG, "Normal stop executed");
+        ESP_LOGI(TAG, "Normal stop executed at position %lld", static_cast<long long>(motion.getPosition()));
     }
 }
 
@@ -869,6 +896,7 @@ bool GateController::isLsoActivated()
         lsoActivatedLatched = true;
         if (teach.getPosO() > 0) {
             motion.setPosition(teach.getPosO());
+            motion.setPositionUncertain(false);
         }
     }
     return lsoActivated = activated;
@@ -878,8 +906,12 @@ bool GateController::isLscActivated()
 {
     const bool activated = events.getLevel(Level::Lsc);
     if (activated) {
+        if (!lscActivated) {
+            ESP_LOGI(TAG, "Closed limit reached at position %lld", static_cast<long long>(motion.getPosition()));
+        }
         lscActivatedLatched = true;
         motion.setPosition(0);
+        motion.setPositionUncertain(false);
     }
     return lscActivated = activated;
 }
