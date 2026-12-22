@@ -83,7 +83,7 @@ knoppen en geen veiligheden. Die lussen zijn weg.
   tegenhoudt (veiligheid, eindeloop, stopknop, voetgangerspositie).
 
 Nog wel wachtlussen: teach en het zoeken van de positie na opstarten, en
-`SafetyActions` (terugrijden, koppelalarm resetten). Zie deel 10.
+`SafetyActions` (terugrijden, koppelalarm resetten). Zie deel 11.
 
 ## 7. Gedrag dat verandert t.o.v. de poll verise
 
@@ -218,7 +218,25 @@ Stappen:
   Dat wordt: aan = ingehouden (schakelaar aan), uit = losgelaten (schakelaar
   uit), zoals op het board.
 
-## 10. Volgende stappen
+## 10. Positie van de poort bewaren na een stroomonderbreking
+
+Doel: na een stroomonderbreking weet de controller waar de poort staat, en hoeft
+hij niet meer traag naar de sluitpositie te rijden. De positie komt in een
+ringbuffer in een eigen stuk flash (`poslog`). We doen dit in 7 kleine stappen.
+
+1. **Plaats in de flash** (klaar): de module heeft 8 MB flash (nagelezen op de
+   chip), maar de firmware stond op 2 MB. Nu staat ze op 8 MB. De indeling staat
+   in het nieuwe bestand `partitions.csv`: de app krijgt 2 MB in plaats van 1 MB
+   (die was voor 92% vol) en daarachter komt `poslog` van 1 MB. De instellingen
+   en teach blijven op dezelfde plaats.
+   **Gedrag:** niets verandert, `poslog` wordt nog niet gebruikt.
+
+- Stap 1 is geflasht en start op (2026-12-22): de opstartlog toont 8 MB en de
+  partitie `poslog` van 1 MB, en de instellingen worden nog gelezen. Nog **niet**
+  getest met een echte poort.
+- Flashen **zonder** de hele chip te wissen, anders zijn de instellingen en teach weg.
+
+## 11. Volgende stappen
 Bewust nog **niet** gedaan:
    - Teach en het zoeken van de positie blijven wachtlussen. Ze lopen alleen bij
      het opstarten, als er nog niets anders te doen is.

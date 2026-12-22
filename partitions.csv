@@ -1,0 +1,7 @@
+# Flash layout (8 MB). Keep nvs at 0x9000: the settings and teach positions are in it.
+# poslog: ring buffer with the gate position, to know where the gate is after a power cut.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x6000
+phy_init, data, phy,     0xf000,   0x1000
+factory,  app,  factory, 0x10000,  2M
+poslog,   0x40, 0x00,    0x210000, 1M
