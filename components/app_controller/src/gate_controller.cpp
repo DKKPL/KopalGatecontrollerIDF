@@ -15,9 +15,8 @@ static const char* TAG = "gate";
 // Presses that wait (set) until a state function handles and clears them.
 static const uint32_t kStatePresses = Events::bit(Event::Osc) | Events::bit(Event::Pedestrian) |
                                       Events::bit(Event::Open) | Events::bit(Event::Close);
-// Everything else except the two that update() and applySettingsIfAsked() clear: only wakes the gate.
-static const uint32_t kWakeOnly = kAllEvents & ~kStatePresses &
-                                  ~Events::bit(Event::AutoCloseToggle) & ~Events::bit(Event::ApplySettings);
+// Everything else except the one that applySettingsIfAsked() clears: only wakes the gate.
+static const uint32_t kWakeOnly = kAllEvents & ~kStatePresses & ~Events::bit(Event::ApplySettings);
 
 GateController::GateController(Io& io, Events& events, Motor& motor, Counter& counter,
                                const PublicSettings& pub, AdvancedSettings& adv,
@@ -70,12 +69,7 @@ void GateController::taskEntry(void* arg)
 bool GateController::post(GateCommand cmd)
 {
     switch (cmd) {
-    case GateCommand::Open:            events.set(Event::Open); break;
-    case GateCommand::Close:           events.set(Event::Close); break;
-    case GateCommand::Osc:             events.set(Event::Osc); break;
-    case GateCommand::Pedestrian:      events.set(Event::Pedestrian); break;
-    case GateCommand::ToggleAutoClose: events.set(Event::AutoCloseToggle); break;
-    case GateCommand::ApplySettings:   events.set(Event::ApplySettings); break;
+    case GateCommand::ApplySettings: events.set(Event::ApplySettings); break;
     }
     return true;
 }
@@ -155,8 +149,8 @@ void GateController::run()
 void GateController::normalOperation()
 {
     // Presses during teach or homing are not commands (the old polling did not see them either).
-    // Settings stay: web settings and the Modbus auto-close toggle (coil 9) are handled after teach.
-    events.clearMask(kAllEvents & ~Events::bit(Event::ApplySettings) & ~Events::bit(Event::AutoCloseToggle));
+    // Web settings stay: they are handled after teach. Held buttons and switches are levels, not events.
+    events.clearMask(kAllEvents & ~Events::bit(Event::ApplySettings));
 
     // Main operation loop: read inputs, update state, dispatch the state handler, sleep until an event.
     while (!restartRequested) {

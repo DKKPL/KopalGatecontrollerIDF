@@ -12,6 +12,7 @@
 #include "driver/uart.h"
 #include "esp_log.h"
 #include "motor_control/time_util.h"
+#include "signals/signals.h"
 
 static const char* TAG = "modbus";
 
@@ -30,7 +31,7 @@ static constexpr int kTxDoneTimeoutMs = 300;      // largest response (255 bytes
 static constexpr int kTaskStack = 4096;
 static constexpr UBaseType_t kTaskPriority = 5;
 
-ModbusSlave::ModbusSlave(GateController& gate, const Io& io, const Events& events, PublicSettings& pub,
+ModbusSlave::ModbusSlave(GateController& gate, const Io& io, Events& events, PublicSettings& pub,
                          AdvancedSettings& adv, ConfigStorage& store)
     : gate(gate), io(io), events(events), pub(pub), adv(adv), store(store)
 {
@@ -250,8 +251,8 @@ int ModbusSlave::receiveFrame(uint8_t* buf, int size)
 }
 
 // FC01 Read Coils and FC02 Read Discrete Inputs: both return input registers 1-22 as bits.
-// The coils (FC05/FC15) are momentary button presses with nothing to read back, so FC01
-// returns the inputs too, for clients that read bits with FC01.
+// The coils (FC05/FC15) cannot be read back, so FC01 returns the inputs too, for clients
+// that read bits with FC01.
 // Wire address N is number N + 1.
 void ModbusSlave::handleReadBits(const uint8_t* req, int reqLen)
 {
@@ -326,8 +327,8 @@ void ModbusSlave::handleReadRegisters(const uint8_t* req, int reqLen)
     send(respBuf, 3 + count * 2 + 2);
 }
 
-// FC05 Write Single Coil. Coils 1-9 simulate momentary button presses:
-// 0xFF00 presses, 0x0000 does nothing (release).
+// FC05 Write Single Coil: 0xFF00 = on, 0x0000 = off (see writeCoil). Any other value is refused,
+// so it cannot release a held button by accident.
 void ModbusSlave::handleWriteSingleCoil(const uint8_t* req, int reqLen)
 {
     if (reqLen < 6) {
@@ -336,23 +337,25 @@ void ModbusSlave::handleWriteSingleCoil(const uint8_t* req, int reqLen)
     }
 
     const int coil = firstNumber(req);
-    const bool on = (req[4] == 0xFF && req[5] == 0x00);
+    const uint16_t value = static_cast<uint16_t>((req[4] << 8) | req[5]);
 
     if (coil < static_cast<int>(modbus::Coil::PushOpen) || coil > static_cast<int>(modbus::Coil::AuxIn)) {
         sendException(0x05, 0x02);
         return;
     }
-
-    if (on) {
-        pressCoil(coil);
+    if (value != 0xFF00 && value != 0x0000) {
+        sendException(0x05, 0x03);
+        return;
     }
+
+    writeCoil(coil, value == 0xFF00);
 
     // Echo request as response (Modbus FC05 standard)
     send(req, reqLen);
 }
 
-// FC15 Write Multiple Coils (the Crouzet em4 "RS485 client outputs (bit)" block): every bit 1
-// presses that button, bits 0 do nothing. Coils 1-9 only.
+// FC15 Write Multiple Coils (the Crouzet em4 "RS485 client outputs (bit)" block): bit 1 = on,
+// bit 0 = off, for every coil in the block (see writeCoil). Coils 1-11 only.
 void ModbusSlave::handleWriteMultipleCoils(const uint8_t* req, int reqLen)
 {
     const uint8_t fc = static_cast<uint8_t>(modbus::FunctionCode::WriteMultipleCoils);
@@ -377,9 +380,7 @@ void ModbusSlave::handleWriteMultipleCoils(const uint8_t* req, int reqLen)
     }
 
     for (int i = 0; i < count; i++) {
-        if ((req[7 + i / 8] & (1 << (i % 8))) != 0) {
-            pressCoil(start + i);
-        }
+        writeCoil(start + i, (req[7 + i / 8] & (1 << (i % 8))) != 0);
     }
 
     // Response: address, FC, start and count (Modbus FC15 standard)
@@ -389,23 +390,19 @@ void ModbusSlave::handleWriteMultipleCoils(const uint8_t* req, int reqLen)
     send(respBuf, 8);
 }
 
-void ModbusSlave::pressCoil(int coil)
+// Coils 1-4 and 9 are a second contact next to their button or switch on the board: the same level
+// and events, on = held (switch on), off = released (switch off). The same value again changes nothing.
+void ModbusSlave::writeCoil(int coil, bool on)
 {
-    GateCommand cmd = GateCommand::Open;
-    const char* name = nullptr;   // stays nullptr for the reserved coils 5-8
-    switch (static_cast<modbus::Coil>(coil)) {
-    case modbus::Coil::PushOpen: cmd = GateCommand::Open; name = "Push Open"; break;
-    case modbus::Coil::PushClose: cmd = GateCommand::Close; name = "Push Close"; break;
-    case modbus::Coil::PushOsc: cmd = GateCommand::Osc; name = "Push Open Stop Close"; break;
-    case modbus::Coil::Pedestrian: cmd = GateCommand::Pedestrian; name = "Pedestrian"; break;
-    case modbus::Coil::AutoClose: cmd = GateCommand::ToggleAutoClose; name = "Autoclose"; break;
-    default: break;
-    }
-    if (name != nullptr) {
-        gate.post(cmd);
-        ESP_LOGI(TAG, "Coil %d -> %s", coil, name);
-    } else {
-        ESP_LOGD(TAG, "Coil %d reserved - ignored", coil);
+    const auto c = static_cast<modbus::Coil>(coil);
+    Level level = Level::OpenHeld;
+    if (modbus::coilInput(c, level)) {
+        if (events.getInput(level, Source::Modbus) != on) {
+            ESP_LOGI(TAG, "Coil %d -> %s %s", coil, coilName(coil), on ? "on" : "off");
+        }
+        events.setInput(level, Source::Modbus, on);
+    } else if (on) {
+        ESP_LOGD(TAG, "Coil %d (%s) not used - ignored", coil, coilName(coil));
     }
 }
 
@@ -552,6 +549,8 @@ const char* ModbusSlave::coilName(int coil)
     case modbus::Coil::PushOsc: return "Push Open Stop Close";
     case modbus::Coil::Pedestrian: return "Pedestrian";
     case modbus::Coil::AutoClose: return "Autoclose";
+    case modbus::Coil::Learn: return "Learn";
+    case modbus::Coil::AuxIn: return "Aux In";
     default: return c >= modbus::Coil::ReservedFirst && c <= modbus::Coil::ReservedLast ? "reserved" : "?";
     }
 }

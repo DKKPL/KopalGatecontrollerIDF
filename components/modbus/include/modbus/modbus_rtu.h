@@ -26,7 +26,7 @@ public:
     /**
      * @brief Gate, inputs, input latches and settings are created in main.cpp and must outlive the slave.
      */
-    ModbusSlave(GateController& gate, const Io& io, const Events& events, PublicSettings& pub,
+    ModbusSlave(GateController& gate, const Io& io, Events& events, PublicSettings& pub,
                 AdvancedSettings& adv, ConfigStorage& store);
 
     /**
@@ -76,17 +76,17 @@ private:
      */
     void handleReadRegisters(const uint8_t* req, int reqLen);
     /**
-     * @brief FC05: coils 1-4 and 9 press a button on the gate (was ModbusHandleWriteSingleCoil).
+     * @brief FC05: 0xFF00 turns a coil on, 0x0000 off (was ModbusHandleWriteSingleCoil).
      */
     void handleWriteSingleCoil(const uint8_t* req, int reqLen);
     /**
-     * @brief FC15: like FC05 for several coils; every bit 1 presses that button.
+     * @brief FC15: like FC05 for several coils; bit 1 = on, bit 0 = off.
      */
     void handleWriteMultipleCoils(const uint8_t* req, int reqLen);
     /**
-     * @brief Press the button of one coil (1-4, 9); reserved coils 5-8 are ignored.
+     * @brief Write one coil: 1-4 hold their button and 9 the auto-close switch while on; the rest do nothing.
      */
-    void pressCoil(int coil);
+    void writeCoil(int coil, bool on);
     /**
      * @brief FC06: test register, public settings, CLI command (was ModbusHandleWriteSingleRegister).
      */
@@ -143,7 +143,7 @@ private:
     // Gate, inputs and settings (owned by main.cpp)
     GateController& gate;
     const Io& io;
-    const Events& events;   ///< input levels for registers 1-11 and 18 (read only)
+    Events& events;         ///< coils 1-4 and 9 report here; registers 1-11 and 18 read the pins
     PublicSettings& pub;
     AdvancedSettings& adv;
     ConfigStorage& store;

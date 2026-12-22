@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 
 struct EventGroupDef_t;   // FreeRTOS EventGroupHandle_t, kept out of this header
 struct esp_timer;         // esp_timer_handle_t, kept out of this header
@@ -16,10 +17,9 @@ enum class Event : uint8_t {
     Close,                   ///< close asked: Close button pressed, Modbus coil 2, or Close held during a wait (bLatchedClosePressed)
     Osc,                     ///< open-stop-close pressed: button or Modbus coil 3 (bLatchedOSCPressed)
     Pedestrian,              ///< Pedestrian pressed: button or Modbus coil 4 (bPedestrianPressed / bLatchedPedestrianPressed)
-    OpenReleased,            ///< Open button released
-    PedestrianReleased,      ///< Pedestrian button released
-    AutoCloseSwitchChanged,  ///< auto-close switch turned on or off
-    AutoCloseToggle,         ///< Modbus coil 9: toggle auto-close
+    OpenReleased,            ///< Open released: the button and Modbus coil 1 are both off
+    PedestrianReleased,      ///< Pedestrian released: the button and Modbus coil 4 are both off
+    AutoCloseSwitchChanged,  ///< auto-close switch or Modbus coil 9 turned on or off
     LsoChanged,              ///< limit switch open reached or left
     LscChanged,              ///< limit switch closed reached or left
     PhotocellChanged,        ///< photocell triggered or clear again
@@ -35,14 +35,14 @@ enum class Event : uint8_t {
 };
 
 /**
- * @brief How an input is now: follows the pin (after settling). Only Io sets it; anyone may read it.
+ * @brief How an input is now: on while any Source has it on (Events::setInput()). Anyone may read it.
  */
 enum class Level : uint8_t {
-    OpenHeld,         ///< Open button held
-    CloseHeld,        ///< Close button held
-    OscHeld,          ///< open-stop-close button held
-    PedestrianHeld,   ///< Pedestrian button held
-    AutoCloseSwitch,  ///< auto-close switch on
+    OpenHeld,         ///< Open held: button or Modbus coil 1
+    CloseHeld,        ///< Close held: button or Modbus coil 2
+    OscHeld,          ///< open-stop-close held: button or Modbus coil 3
+    PedestrianHeld,   ///< Pedestrian held: button or Modbus coil 4
+    AutoCloseSwitch,  ///< auto-close on: switch or Modbus coil 9
     Lso,              ///< limit switch open reached
     Lsc,              ///< limit switch closed reached
     Photocell,        ///< photocell triggered
@@ -51,6 +51,15 @@ enum class Level : uint8_t {
     LearnHeld,        ///< Learn (reset) button held
     AuxIn,            ///< aux input on
     WifiSwitch,       ///< Wi-Fi switch on
+};
+
+/**
+ * @brief Who reports an input. The sources are contacts in parallel: the input is on while any of them is on.
+ */
+enum class Source : uint8_t {
+    Io,       ///< the pin on the board (after settling)
+    Modbus,   ///< Modbus coils 1-4 and 9 (FC05/FC15)
+    Count,    ///< number of sources. Keep it last.
 };
 
 /**
@@ -107,17 +116,39 @@ public:
     static uint32_t bit(Event event);
 
     /**
-     * @brief Set the level of an input; only Io calls this.
+     * @brief Report an input from one source. When the input turns on or off, its level changes and its
+     *        event is set: the same events for every source.
      */
-    void setLevel(Level level, bool on);
+    void setInput(Level level, Source source, bool on);
+    /**
+     * @brief Startup: report an input from one source without setting its event.
+     */
+    void initInput(Level level, Source source, bool on);
+    /**
+     * @brief The input as one source reports it, e.g. only the pin.
+     */
+    bool getInput(Level level, Source source) const;
+
     /**
      * @brief Level of an input now: true when on (button held, switch on, safety triggered, ...).
      */
     bool getLevel(Level level) const;
 
 private:
+    /**
+     * @brief Store the input of one source and update the level. The caller holds inputMu.
+     * @return true when the level changed
+     */
+    bool storeInput(Level level, Source source, bool on);
+    /**
+     * @brief Write the level of an input; only storeInput() calls this.
+     */
+    void setLevel(Level level, bool on);
+
     EventGroupDef_t* group = nullptr;   ///< one bit per Event
-    std::atomic<uint32_t> levels{0};    ///< one bit per Level
+    std::atomic<uint32_t> levels{0};    ///< one bit per Level: any source on
+    std::atomic<uint32_t> inputs[static_cast<uint8_t>(Source::Count)]{};   ///< one bit per Level, per source
+    std::mutex inputMu;                 ///< Io and Modbus report from different tasks
 };
 
 /**

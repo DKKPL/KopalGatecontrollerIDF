@@ -106,14 +106,16 @@ def build_write_coil():
     n = ask_int("\n  Coil number: ")
     if n is None:
         return
-    state = input("  1 = press (0xFF00), 0 = no action (0x0000): ").strip()
+    state = input("  1 = on (0xFF00), 0 = off (0x0000): ").strip()
     if state not in ("0", "1"):
         print("  Enter 0 or 1.")
         return
     if n not in COILS:
         print(f"  Warning: coil {n} does not exist; the board answers exception 02.")
     elif state == "1" and n in (1, 2, 3, 4):
-        print("  Warning: the gate will move.")
+        print("  Warning: the gate will move. Coils 1-4 hold the button until you send 0 (off).")
+    elif state == "1" and n == 9:
+        print("  Note: coil 9 keeps auto-close on until you send 0 (off).")
     show(frame(SLAVE_ID, 0x05, n, 0xFF00 if state == "1" else 0x0000), echo=True)
 
 

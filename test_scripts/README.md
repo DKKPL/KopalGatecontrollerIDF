@@ -74,12 +74,12 @@ Options:
 
 | Option | Effect |
 |---|---|
-| `--coils` | Also sends the FC05 gate commands. **The gate moves**: it asks first. |
+| `--coils` | Also sends the FC05 gate commands, each as on then off (a button press). **The gate moves**: it asks first. |
 | `--poll` | Shows the 22 board LEDs continuously at the end (Ctrl+C stops). |
 | `--slave N` | Slave address when it is not 55. |
 
-Coil 9 (Autoclose) is not sent with `--coils` yet. The gate logic fix for it is in
-(point 1 in `../change.md`), but it is not tested on a gate yet.
+Coil 9 (Autoclose) is not sent with `--coils`. It is a second auto-close switch: 1 = on,
+0 = off (part 9 in `../change.md`).
 
 ## Build a single frame
 

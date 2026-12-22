@@ -1,60 +1,27 @@
+// Host test for GateCommands, with the real signals code (FreeRTOS and esp_timer stubbed).
+// Build and run from KopalGatecontrollerIDF:
+//   c++ -std=gnu++20 -Wall -Wextra -I components/app_controller/include -I components/signals/include \
+//       -I components/signals/test/stubs components/app_controller/test/gate_commands_test.cpp \
+//       components/app_controller/src/gate_commands.cpp components/signals/src/signals.cpp \
+//       -o /tmp/gate_commands_test && /tmp/gate_commands_test
 #include <cassert>
 
 #include "app_controller/gate_commands.h"
 #include "signals/signals.h"
 
-// Events stubs: levels plus a plain bit set for the events, no FreeRTOS.
-static uint32_t eventBits = 0;
-
-void Events::setLevel(Level level, bool on)
-{
-    const uint32_t b = 1u << static_cast<uint8_t>(level);
-    if (on) {
-        levels.fetch_or(b);
-    } else {
-        levels.fetch_and(~b);
-    }
-}
-
-bool Events::getLevel(Level level) const
-{
-    return (levels.load() & (1u << static_cast<uint8_t>(level))) != 0;
-}
-
-uint32_t Events::bit(Event event)
-{
-    return 1u << static_cast<uint8_t>(event);
-}
-
-void Events::set(Event event)
-{
-    eventBits |= bit(event);
-}
-
-bool Events::clear(Event event)
-{
-    const bool was = (eventBits & bit(event)) != 0;
-    eventBits &= ~bit(event);
-    return was;
-}
-
-bool Events::isSet(Event event) const
-{
-    return (eventBits & bit(event)) != 0;
-}
-
 int main()
 {
     Events events;
+    events.begin();
     GateCommands commands(events);
-    events.setLevel(Level::PedestrianHeld, true);
+    events.setInput(Level::PedestrianHeld, Source::Io, true);
     events.set(Event::Pedestrian);
     commands.update();
     assert(events.isSet(Event::Pedestrian));   // the press stays set until a state clears it
 
     // While Open is held a new Close, Pedestrian or OSC press is dropped; an Open press stays.
     events.clear(Event::Pedestrian);
-    events.setLevel(Level::OpenHeld, true);
+    events.setInput(Level::OpenHeld, Source::Io, true);
     events.set(Event::Open);
     events.set(Event::Close);
     events.set(Event::Pedestrian);
@@ -65,13 +32,20 @@ int main()
     assert(!events.isSet(Event::Pedestrian));
     assert(!events.isSet(Event::Osc));
     events.clear(Event::Open);
-    events.setLevel(Level::OpenHeld, false);
+    events.setInput(Level::OpenHeld, Source::Io, false);
 
-    // Modbus coil 9 toggles auto-close on top of the switch.
-    events.set(Event::AutoCloseToggle);
+    // Modbus coil 9 is a second auto-close switch: auto-close is on while the switch or the coil is on.
+    events.setInput(Level::AutoCloseSwitch, Source::Modbus, true);
     commands.update();
     assert(commands.autoClose);
-    events.set(Event::AutoCloseToggle);
+    events.setInput(Level::AutoCloseSwitch, Source::Modbus, true);   // the same value again: still on
+    commands.update();
+    assert(commands.autoClose);
+    events.setInput(Level::AutoCloseSwitch, Source::Io, true);
+    events.setInput(Level::AutoCloseSwitch, Source::Modbus, false);
+    commands.update();
+    assert(commands.autoClose);   // the switch on the board still holds it
+    events.setInput(Level::AutoCloseSwitch, Source::Io, false);
     commands.update();
     assert(!commands.autoClose);
 }

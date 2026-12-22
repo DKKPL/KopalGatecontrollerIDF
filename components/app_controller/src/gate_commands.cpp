@@ -15,8 +15,5 @@ void GateCommands::update()
         events.clear(Event::Pedestrian);
     }
 
-    if (events.clear(Event::AutoCloseToggle)) {   // Modbus coil 9
-        remoteAutoClose = !remoteAutoClose;
-    }
-    autoClose = events.getLevel(Level::AutoCloseSwitch) || remoteAutoClose;
+    autoClose = events.getLevel(Level::AutoCloseSwitch);   // switch on the board or Modbus coil 9
 }

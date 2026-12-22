@@ -119,8 +119,8 @@ Nog wel wachtlussen: teach en het zoeken van de positie na opstarten, en
 - Coils 1-4 (bewegingen) tijdens teach tellen niet. In de polling versie werden ze bewaard
   en na teach uitgevoerd; een oud Open-commando dat plots uitgevoerd wordt, is
   gevaarlijk.
-- Coil 9 (autoclose aan/uit) tijdens teach telt wel, na teach. Twee keer telt
-  als één keer.
+- Coil 9 (autoclose) is nu een schakelaar, zie deel 9. Hij geldt ook na teach,
+  zoals de schakelaar op het board.
 - Coil 9 kan autoclose niet uitzetten als de schakelaar aan staat.
 - Open ingehouden: Modbus Close, OSC en Pedestrian tellen niet (Open wint).
 
@@ -163,6 +163,60 @@ Nog wel wachtlussen: teach en het zoeken van de positie na opstarten, en
 - Teach en het zoeken van de positie na opstarten.
 - Maximale looptijd.
 - De trace-pagina toont de beweging.
+
+## 9. Modbus-knoppen werken zoals de echte knoppen
+
+**Probleem:** staat Modbus coil 1 (Open) of 4 (Pedestrian) aan, dan sluit
+autoclose de poort toch. Modbus gaf alleen één druk door en zag niet dat de coil
+aan bleef. Een ingehouden knop op het board houdt autoclose wel tegen.
+
+**Oplossing:** een Modbus-coil wordt een tweede contact, parallel met de knop op
+het board. De ingang staat aan zolang de knop **of** de coil aan staat. Aangaan
+is de druk, uitgaan is loslaten: dezelfde events als bij de knop. De poortlogica
+zelf verandert niet.
+
+Stappen:
+1. **`signals`** (klaar): onthoudt per ingang of de pin en Modbus ze aan zetten,
+   en geeft voor beide dezelfde events. Nog niet in gebruik, dus nog geen ander
+   gedrag. Een test op de pc controleert het.
+2. **Inputs op het board** (klaar): melden zich via `signals`. Welk event bij
+   welke ingang hoort, staat nu op één plaats. Alleen `signals` zet nog een
+   level. Het gedrag blijft hetzelfde.
+3. **Modbus** (klaar): onthoudt coils 1-4. Aan = knop ingehouden, uit =
+   losgelaten. Elke coil in een FC15-blok telt, ook de nullen. Dezelfde waarde
+   nog eens schrijven doet niets. FC05 met een andere waarde dan 0xFF00 of 0x0000
+   geeft een foutmelding (exception 03). Modbus-registers 1-22 tonen alleen de
+   pinnen.
+   **Gedrag:** een Modbus-master die alleen 0xFF00 stuurt, houdt de knop
+   ingedrukt tot hij 0x0000 stuurt. De testscripts sturen nu aan en daarna uit.
+4. **Coil 9** (klaar): een tweede autoclose-schakelaar, naast de schakelaar op het
+   board. Coil 9 aan = autoclose aan, uit = uit (tenzij de schakelaar op het
+   board aan staat). Hij wisselt niet meer bij elke 1: een blok dat opnieuw
+   geschreven wordt, verandert niets meer.
+   **Gedrag:** een master die alleen 0xFF00 stuurt, zet autoclose aan en laat het
+   aan tot hij 0x0000 stuurt.
+
+- Na een herstart van de controller staan alle Modbus-coils uit. Een master die
+  alleen bij een verandering schrijft (de em4), zet ze pas weer aan bij zijn
+  volgende verandering.
+- Stap 1 t/m 4 bouwen, de tests op de pc slagen. Nog **niet** getest op het board.
+- Te testen na stap 2: alle ingangen werken zoals voordien (knoppen, eindeloop,
+  fotocel, veiligheidslijst, koppelalarm, Wi-Fi-schakelaar). Een ingang die al
+  aan staat bij het opstarten geeft geen druk.
+- Te testen na stap 3:
+  - Coil 1 aan laten: de poort opent en blijft open, ook met autoclose aan. Coil 1
+    uit: autoclose telt vanaf dan.
+  - Coil 4 aan laten: de poort blijft op de voetgangerspositie. Uit: autoclose.
+  - Knop op het board en coil samen aan: één van de twee loslaten houdt de poort
+    nog open.
+  - Modbus-registers 1-4 tonen alleen de knoppen op het board.
+- Te testen na stap 4:
+  - Coil 9 aan: autoclose aan. Coil 9 uit: autoclose uit.
+  - Coil 9 aan en daarna coil 10 of 11 veranderen: autoclose blijft aan.
+  - Schakelaar op het board aan en coil 9 uit: autoclose blijft aan.
+- De Modbus-mapping zegt bij coils 1-4 en 9 nog "simulate momentary pushbutton".
+  Dat wordt: aan = ingehouden (schakelaar aan), uit = losgelaten (schakelaar
+  uit), zoals op het board.
 
 ## 10. Volgende stappen
 Bewust nog **niet** gedaan:

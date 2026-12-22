@@ -3,15 +3,18 @@
 
 #include <cstdint>
 
+enum class Level : uint8_t;   // signals/signals.h
+
 // Modbus RTU slave: 9600 8N1 on UART2 (RS485), slave address from the public
 // settings (default 55).
 //
 // Official Modbus numbering for every function code: the enums below list the numbers
 // (1-based), and the request carries number - 1 (register 1 = wire address 0).
 //
-// FC05 writes 0xFF00 = momentary button press, 0x0000 does nothing.
-// FC15 does the same for several coils: every bit 1 is a button press.
-// FC01 and FC02 read input registers 1-22 as bits (the coils have no state to read).
+// FC05 writes 0xFF00 = on, 0x0000 = off. Coils 1-4 and 9 work like a second contact next to
+// their button or switch on the board: on = held (switch on), off = released (switch off).
+// FC15 does the same for several coils: bit 1 = on, bit 0 = off.
+// FC01 and FC02 read input registers 1-22 as bits (the coils cannot be read back).
 // FC03 reads back what FC06 writes (official holding registers): 100 raw, 120-126, and 200
 // as the last CLI code; 101-111 read like FC04.
 // CLI (output goes to the log): FC06 write the code to 200, FC04 poll 200 until it
@@ -41,9 +44,9 @@ enum class FunctionCode : uint8_t {
     ReadDiscreteInputs = 0x02,    ///< FC02, input registers 1-22 as bits
     ReadHoldingRegisters = 0x03,  ///< FC03
     ReadInputRegisters = 0x04,    ///< FC04
-    WriteSingleCoil = 0x05,       ///< FC05, 0xFF00 = button press
+    WriteSingleCoil = 0x05,       ///< FC05, 0xFF00 = on, 0x0000 = off
     WriteSingleRegister = 0x06,   ///< FC06
-    WriteMultipleCoils = 0x0F,    ///< FC15, every bit 1 = button press (Crouzet em4)
+    WriteMultipleCoils = 0x0F,    ///< FC15, bit 1 = on, bit 0 = off (Crouzet em4)
 };
 
 /**
@@ -95,19 +98,26 @@ enum class Register : uint16_t {
 };
 
 /**
- * @brief Coils for FC05 and FC15 (wire address N = coil N + 1); 5-8 are reserved.
+ * @brief Coils for FC05 and FC15 (coil N = wire address N - 1); 5-8 are reserved.
  */
 enum class Coil : uint16_t {
-    PushOpen = 1,        ///< press Open
-    PushClose = 2,       ///< press Close
-    PushOsc = 3,         ///< press Open-Stop-Close
-    Pedestrian = 4,      ///< press Pedestrian
+    PushOpen = 1,        ///< Open held while on
+    PushClose = 2,       ///< Close held while on
+    PushOsc = 3,         ///< Open-Stop-Close held while on
+    Pedestrian = 4,      ///< Pedestrian held while on
     ReservedFirst = 5,   ///< 5-8 reserved, ignored
     ReservedLast = 8,    ///< last reserved coil
-    AutoClose = 9,       ///< toggle auto-close
-    Learn = 10,          ///< press Learn (reset) button
-    AuxIn = 11,          ///< toggle aux input
+    AutoClose = 9,       ///< auto-close switch: on while on
+    Learn = 10,          ///< Learn (reset) button: accepted, not used yet
+    AuxIn = 11,          ///< aux input: accepted, not used yet
 };
+
+/**
+ * @brief The input a coil holds, as a second contact next to its button or switch on the board
+ *        (coils 1-4 and 9).
+ * @return false for the other coils
+ */
+bool coilInput(Coil coil, Level& level);
 
 /**
  * @brief CLI commands written to register 200; the output goes to the log.
