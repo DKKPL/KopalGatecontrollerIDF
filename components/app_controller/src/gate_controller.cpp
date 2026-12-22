@@ -611,6 +611,7 @@ void GateController::runClosingNormalStop()
             return;   // no auto-close while pedestrian is held
         }
         events.clear(Event::Osc);
+        pedestrianMode = false;   // may be left on from when Pedestrian was still held
         goTo(MainLoopStep::Closing, "Auto-close triggered");
         return;
     }
@@ -648,6 +649,7 @@ void GateController::runOpeningNormalStop()
             return;   // already at the pedestrian position (or below): stay there
         }
         events.clear(Event::Osc);
+        pedestrianMode = false;   // may be left on from when Pedestrian was still held
         goTo(MainLoopStep::Closing, "Auto-close triggered");
         return;
     }
@@ -706,6 +708,7 @@ void GateController::runSafetyEdgeStop(bool opening)
 
     // A press during the wait decides (priority: Open, Close, OSC, Pedestrian)
     if (events.isSet(Event::Open)) {
+        pedestrianMode = false;
         atPedestrianPosition = false;
         events.clear(Event::Open);
         events.clear(Event::Osc);   // open wins: a kept OSC or Close would stop the opening at once
@@ -714,6 +717,7 @@ void GateController::runSafetyEdgeStop(bool opening)
         return;
     }
     if (events.isSet(Event::Close)) {
+        pedestrianMode = false;
         atPedestrianPosition = false;
         events.clear(Event::Close);
         events.clear(Event::Osc);   // close wins: a kept OSC would stop the closing at once
@@ -721,6 +725,7 @@ void GateController::runSafetyEdgeStop(bool opening)
         return;
     }
     if (events.isSet(Event::Osc)) {
+        pedestrianMode = false;
         atPedestrianPosition = false;
         events.clear(Event::Osc);
         goTo(MainLoopStep::Opening, "OSC button pressed after safety");
@@ -736,6 +741,10 @@ void GateController::runSafetyEdgeStop(bool opening)
     // No press: reverse, or resume / stop as set
     const bool wait = opening ? adv.getWaitSocDo() : adv.getWaitSocDc();
     if (!wait) {
+        // Pedestrian mode only when the pedestrian position lies ahead in the reverse direction (as in runSafetyStop)
+        if (pedestrianMode && checkPedestrianDirection() != (opening ? 1 : -1)) {
+            pedestrianMode = false;
+        }
         goTo(getMoveStep(!opening), "Safety edge: reverse");
     } else {
         goTo(adv.getSafetyResume() ? getMoveStep(opening) : getStopStep(opening), "Safety edge clear");
