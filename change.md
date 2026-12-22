@@ -230,10 +230,20 @@ ringbuffer in een eigen stuk flash (`poslog`). We doen dit in 7 kleine stappen.
    (die was voor 92% vol) en daarachter komt `poslog` van 1 MB. De instellingen
    en teach blijven op dezelfde plaats.
    **Gedrag:** niets verandert, `poslog` wordt nog niet gebruikt.
+2. **Schrijven en lezen** (klaar): nieuwe klasse `PositionLog` in `config`. Ze
+   schrijft een record van 16 bytes (positie, volgnummer, bewegend of stil, CRC)
+   achter het vorige. Bij het opstarten kijkt ze naar het eerste record van elke
+   sector. In de sector met het hoogste volgnummer (en de volgende, voor als het
+   eerste record daar beschadigd is) zoekt ze het nieuwste record met een juiste CRC.
+   **Gedrag:** niets verandert, de poort gebruikt de klasse nog niet.
 
 - Stap 1 is geflasht en start op (2026-12-22): de opstartlog toont 8 MB en de
   partitie `poslog` van 1 MB, en de instellingen worden nog gelezen. Nog **niet**
   getest met een echte poort.
+- Stap 2 is getest op het board met een tijdelijke test (weer verwijderd): 3 records
+  schrijven, herstarten, het laatste record komt terug. Zoeken duurt 20 ms bij
+  het opstarten, schrijven 0,2 tot 0,4 ms. De test op de pc
+  (`components/config/test`) slaagt, ook met een rondgelopen ring en beschadigde records.
 - Flashen **zonder** de hele chip te wissen, anders zijn de instellingen en teach weg.
 
 ## 11. Volgende stappen
