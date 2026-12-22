@@ -49,7 +49,7 @@ private:
     struct Record {
         int64_t position;    ///< pulses, 0 = closed
         uint32_t sequence;   ///< goes up by 1 with every record, starts at 1
-        uint16_t moving;     ///< 1 = the gate was moving
+        uint16_t moving;     ///< 1 = the gate was moving, or its position was uncertain
         uint16_t crc;        ///< checksum of the fields above
     };
     static_assert(sizeof(Record) == 16);

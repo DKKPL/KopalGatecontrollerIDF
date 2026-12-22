@@ -147,7 +147,9 @@ void TeachSequence::reestablishGatePosition()
         g.closeAfterTeach = true;
     } else if (isSavedPositionUsable()) {
         g.motion.setPosition(g.positionLog.getPosition());
-        ESP_LOGI(TAG, "Using the saved position %lld.", static_cast<long long>(g.positionLog.getPosition()));
+        g.motion.setPositionUncertain(g.positionLog.getMoving());
+        ESP_LOGI(TAG, "Using the saved position %lld (%s).", static_cast<long long>(g.positionLog.getPosition()),
+                 g.positionLog.getMoving() ? "moving: slow down earlier" : "stopped");
         g.closeAfterTeach = true;
         g.goTo(MainLoopStep::Closing, "Closing after power-up");
     } else {
@@ -177,13 +179,19 @@ void TeachSequence::reestablishGatePosition()
     }
 }
 
-// Only when the gate stood still between the limits. At a limit its switch would be active;
-// when it is not, the gate was moved without power.
 bool TeachSequence::isSavedPositionUsable() const
 {
     const PositionLog& log = gate.positionLog;
-    return log.hasRecord() && !log.getMoving() &&
-           log.getPosition() > 0 && log.getPosition() < gate.teach.getPosO();
+    if (!log.hasRecord()) {
+        return false;
+    }
+    const int64_t position = log.getPosition();
+    const int64_t openPosition = gate.teach.getPosO();
+    if (log.getMoving()) {
+        return position >= 0 && position <= openPosition;
+    }
+    // Stopped at a limit: its switch would be active. When it is not, the gate was moved without power.
+    return position > 0 && position < openPosition;
 }
 
 void TeachSequence::logSavedPosition(int64_t realPosition) const

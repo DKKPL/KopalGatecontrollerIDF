@@ -61,6 +61,12 @@ public:
      */
     void setPosition(int64_t position);
     /**
+     * @brief The position may be off (power cut while moving): slow down earlier on both sides,
+     *        until a limit switch gives the exact position again.
+     */
+    void setPositionUncertain(bool uncertain);
+    bool isPositionUncertain() const;
+    /**
      * @brief The taught open position; the slow zone near open is measured from it.
      */
     void setOpenPosition(int64_t openPosition);
@@ -76,6 +82,7 @@ public:
 
 private:
     static constexpr uint32_t kTickMs = 10;        ///< time between two beats
+    static constexpr int64_t kUncertainMargin = 160;   ///< pulses to slow down earlier while the position is uncertain
 
     /**
      * @brief Pick speed and torque for the profile and position: ramp up, slow down near the end,
@@ -96,6 +103,7 @@ private:
     bool moving = false;
     bool opening = false;              ///< actual direction from the quadrature encoder
     int64_t position = 0;
+    bool positionUncertain = false;
     int64_t openPosition = 0;
     int64_t target = kNoTarget;
     float rpm = 0.0f;

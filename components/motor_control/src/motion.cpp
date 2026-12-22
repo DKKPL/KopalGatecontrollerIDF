@@ -69,6 +69,16 @@ int64_t Motion::getPosition() const
     return position;
 }
 
+void Motion::setPositionUncertain(bool uncertain)
+{
+    positionUncertain = uncertain;
+}
+
+bool Motion::isPositionUncertain() const
+{
+    return positionUncertain;
+}
+
 void Motion::setOpenPosition(int64_t openPosition)
 {
     this->openPosition = openPosition;
@@ -128,6 +138,7 @@ int Motion::readEncoder(bool updateRpm, bool updatePosition)
 void Motion::updateSpeed()
 {
     const bool pedestrianMode = target != kNoTarget;
+    const int64_t margin = positionUncertain ? kUncertainMargin : 0;
 
     switch (profile) {
     case Profile::Teach:
@@ -139,7 +150,7 @@ void Motion::updateSpeed()
     case Profile::Opening:
         // Near the end (APP_O pulses before fully open, or before the pedestrian position): slow down.
         // Otherwise: ramp up to the fast opening speed.
-        if (position >= openPosition - adv.getAppOPulses() ||
+        if (position >= openPosition - adv.getAppOPulses() - margin ||
             (pedestrianMode && position >= target - adv.getAppOPulses())) {
             if (!loggedLowSpeedOpening) {
                 loggedLowSpeedOpening = true;
@@ -157,7 +168,7 @@ void Motion::updateSpeed()
     case Profile::Closing:
         // Near the end (APP_C pulses before fully closed, or before the pedestrian position): slow down.
         // Otherwise: ramp up to the fast closing speed.
-        if (position <= adv.getAppCPulses() ||
+        if (position <= adv.getAppCPulses() + margin ||
             (pedestrianMode && position <= target + adv.getAppCPulses())) {
             if (!loggedLowSpeedClosing) {
                 loggedLowSpeedClosing = true;
@@ -170,7 +181,7 @@ void Motion::updateSpeed()
         }
 
         // Torque safety zone near closed (between TQ_STFY_ZONE_STOP and _STRT): low torque, so the gate pushes softly.
-        if (position <= adv.getTqSftyZoneStrtPulses() && position >= adv.getTqSftyZoneStopPulses()) {
+        if (position <= adv.getTqSftyZoneStrtPulses() + margin && position >= adv.getTqSftyZoneStopPulses() - margin) {
             if (lastProfile != Profile::Closing) {
                 // The close starts inside the zone: normal torque for 1.5 s to get the gate moving.
                 motor.setTorque(adv.getTqOps());

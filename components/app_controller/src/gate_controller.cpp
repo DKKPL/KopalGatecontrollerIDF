@@ -443,7 +443,7 @@ bool GateController::untilStandstillAction()
         }
         untilStandstillTimer.stop();
         ESP_LOGI(TAG, "Standstill at position %lld", static_cast<long long>(motion.getPosition()));
-        positionLog.write(motion.getPosition(), false);
+        positionLog.write(motion.getPosition(), motion.isPositionUncertain());   // "stopped" only when it is exact
         positionLog.eraseAhead();   // after the save, so a power cut now does no harm
     }
     return false;
@@ -886,6 +886,7 @@ bool GateController::isLsoActivated()
         lsoActivatedLatched = true;
         if (teach.getPosO() > 0) {
             motion.setPosition(teach.getPosO());
+            motion.setPositionUncertain(false);
         }
     }
     return lsoActivated = activated;
@@ -900,6 +901,7 @@ bool GateController::isLscActivated()
         }
         lscActivatedLatched = true;
         motion.setPosition(0);
+        motion.setPositionUncertain(false);
     }
     return lscActivated = activated;
 }
