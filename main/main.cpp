@@ -1,6 +1,7 @@
 #include "app_controller/gate_controller.h"
 #include "config/advanced_settings.h"
 #include "config/config_storage.h"
+#include "config/position_log.h"
 #include "config/public_settings.h"
 #include "config/teach_settings.h"
 #include "esp_log.h"
@@ -31,7 +32,8 @@ extern "C" void app_main(void)
     static Io io;
     static Motor motor(adv);
     static Counter counter;
-    static GateController gate(io, events, motor, counter, pub, adv, teach, storage);
+    static PositionLog positionLog;
+    static GateController gate(io, events, motor, counter, pub, adv, teach, storage, positionLog);
     static ModbusSlave modbus(gate, io, events, pub, adv, storage);
     static WebServer web(pub, adv, teach, storage, gate, WifiManager::kIp);
     static WifiManager wifi(io, pub);
@@ -42,6 +44,7 @@ extern "C" void app_main(void)
     // Settings first: Wi-Fi needs NVS, and the pin setup depends on the settings (was LoadConfigs).
     storage.begin();
     storage.loadAll(pub, adv, teach);
+    positionLog.begin();   // the last known position of the gate
 
     logFreeMemory("before SetDefaultGPIOStateCode");
     events.begin();

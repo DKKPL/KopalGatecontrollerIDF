@@ -25,6 +25,11 @@ public:
      *        or close carefully until the close limit is reached (was ReestablishGatePosition).
      */
     void reestablishGatePosition();
+
+    /**
+     * @brief Log how far the saved position is from the real one. It is not used for anything else yet.
+     */
+    void logSavedPosition(int64_t realPosition) const;
     /**
      * @brief When the reset button is held at power-up, forget the taught positions
      *        so the gate teaches again (was State_CheckLearn).

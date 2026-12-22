@@ -2,6 +2,7 @@
 
 #include "app_controller/gate_controller.h"
 #include "config/config_storage.h"
+#include "config/position_log.h"
 #include "config/teach_settings.h"
 #include "esp_log.h"
 #include "signals/signals.h"
@@ -134,10 +135,12 @@ void TeachSequence::reestablishGatePosition()
     const bool atClose = g.events.getLevel(Level::Lsc);
 
     if (atOpen) {
+        logSavedPosition(g.teach.getPosO());
         g.motion.setPosition(g.teach.getPosO());
         ESP_LOGI(TAG, "Gate detected at open limit. Setting counterTotal = POS_O.");
         g.goTo(MainLoopStep::Closing, "Closing after power-up");
     } else if (atClose) {
+        logSavedPosition(0);
         g.motion.setPosition(0);
         ESP_LOGI(TAG, "Gate detected at close limit. Setting counterTotal = 0.");
         g.goTo(MainLoopStep::ClosingNormalStop, "Position close after power-up");
@@ -145,7 +148,12 @@ void TeachSequence::reestablishGatePosition()
     } else {
         // Unknown position: close to LSC with all safeties active (blocks until there).
         ESP_LOGI(TAG, "Gate position unknown. Closing to LSC for safe re-homing.");
+        // The pulses on the way to LSC tell where the gate really was.
+        int64_t realPosition = 0;
+        g.motion.setPosition(0);
         while (!g.isLscActivated()) {
+            g.motion.readEncoder(false, true);
+            realPosition = -g.motion.getPosition();   // closing counts down
             if (!g.ensureSafetyAndResume(Direction::Close)) {
                 continue;
             }
@@ -158,9 +166,22 @@ void TeachSequence::reestablishGatePosition()
         g.stopMotor();
         g.motion.setPosition(0);
         ESP_LOGI(TAG, "Homing complete. Gate at close limit.");
+        logSavedPosition(realPosition);
         g.closeAfterTeach = true;
         g.goTo(MainLoopStep::ClosingNormalStop, "Homing complete, at close limit");
     }
+}
+
+void TeachSequence::logSavedPosition(int64_t realPosition) const
+{
+    const PositionLog& log = gate.positionLog;
+    if (!log.hasRecord()) {
+        ESP_LOGI(TAG, "No saved position.");
+        return;
+    }
+    ESP_LOGI(TAG, "Saved position %lld (%s), real position %lld: %lld pulses off",
+             static_cast<long long>(log.getPosition()), log.getMoving() ? "moving" : "stopped",
+             static_cast<long long>(realPosition), static_cast<long long>(log.getPosition() - realPosition));
 }
 
 void TeachSequence::checkResetButton()

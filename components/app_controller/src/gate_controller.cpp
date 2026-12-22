@@ -1,7 +1,10 @@
 #include "app_controller/gate_controller.h"
 
+#include <cstdlib>
+
 #include "config/advanced_settings.h"
 #include "config/config_storage.h"
+#include "config/position_log.h"
 #include "config/public_settings.h"
 #include "config/teach_settings.h"
 #include "esp_log.h"
@@ -12,6 +15,8 @@
 
 static const char* TAG = "gate";
 
+static constexpr int64_t kPositionSavePulses = 20;   // while moving: save the position after this distance
+
 // Presses that wait (set) until a state function handles and clears them.
 static const uint32_t kStatePresses = Events::bit(Event::Osc) | Events::bit(Event::Pedestrian) |
                                       Events::bit(Event::Open) | Events::bit(Event::Close);
@@ -20,8 +25,8 @@ static const uint32_t kWakeOnly = kAllEvents & ~kStatePresses & ~Events::bit(Eve
 
 GateController::GateController(Io& io, Events& events, Motor& motor, Counter& counter,
                                const PublicSettings& pub, AdvancedSettings& adv,
-                               TeachSettings& teach, ConfigStorage& store)
-    : io(io), events(events), motor(motor), pub(pub), adv(adv), teach(teach), store(store),
+                               TeachSettings& teach, ConfigStorage& store, PositionLog& positionLog)
+    : io(io), events(events), motor(motor), pub(pub), adv(adv), teach(teach), store(store), positionLog(positionLog),
       safety(events, adv), safetyActions(motor, io, safety, adv), commands(events), outputs(io, adv),
       motion(motor, counter, io, adv, events), teachSeq(*this), lockTimer(events), lightTimer(events), maxRunTimer(events),
       simOpenTimer(events), autoCloseTimer(events), untilStandstillTimer(events, Event::Tick), startTimer(events)
@@ -213,11 +218,13 @@ void GateController::enterState(MainLoopStep state)
     case MainLoopStep::SafetyCloseAfterClosing:
     case MainLoopStep::SafetyOpenAfterOpening:
         stopMotor();
+        positionLog.write(motion.getPosition(), true);   // not certain: the gate may still roll on or back off
         waitingForSafeties = false;
         break;
     case MainLoopStep::SafetyOpenCloseAfterClosing:
     case MainLoopStep::SafetyOpenCloseAfterOpening:
         stopMotor(true);                              // safety edge: force stop
+        positionLog.write(motion.getPosition(), true);   // not certain, see above
         waitingForSafeties = false;
         break;
     default:
@@ -291,6 +298,10 @@ void GateController::runMoving(bool opening)
     if (motion.getMoving()) {
         motion.readEncoder(true, true);
         checkMaxRunTimeExceeded();
+
+        if (std::abs(motion.getPosition() - positionLog.getPosition()) >= kPositionSavePulses) {
+            positionLog.write(motion.getPosition(), true);
+        }
 
         const int64_t now = nowMs();
         if (now - lastProgressLogMs >= 2000) {
@@ -432,6 +443,8 @@ bool GateController::untilStandstillAction()
         }
         untilStandstillTimer.stop();
         ESP_LOGI(TAG, "Standstill at position %lld", static_cast<long long>(motion.getPosition()));
+        positionLog.write(motion.getPosition(), false);
+        positionLog.eraseAhead();   // after the save, so a power cut now does no harm
     }
     return false;
 }
@@ -787,6 +800,9 @@ void GateController::startMotor(Direction direction)
     }
     motion.setOpenPosition(teach.getPosO());
     motion.start(direction, profile, pedestrianMode ? pedestrianPulses() : Motion::kNoTarget);
+    if (step != MainLoopStep::Teach) {   // during teach and homing the position is not known yet
+        positionLog.write(motion.getPosition(), true);
+    }
     ESP_LOGI(TAG, "Motor started.");
 
     // 5. Timers

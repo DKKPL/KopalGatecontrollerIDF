@@ -239,7 +239,7 @@ ringbuffer in een eigen stuk flash (`poslog`). We doen dit in 7 kleine stappen.
 3. **De ring afmaken** (klaar): na het laatste record gaat `write()` verder vooraan.
    Flash moet eerst gewist worden, en dat legt de hele firmware even stil. Daarom
    wist de nieuwe functie `eraseAhead()` vooraf: ze houdt 2 lege sectoren klaar,
-   genoeg voor ruim 8 minuten rijden. Ze mag alleen lopen als de poort stilstaat.
+   genoeg voor ruim 10.000 pulsen (± 22 m) rijden. Ze mag alleen lopen als de poort stilstaat.
    `begin()` slaat half geschreven plaatsen over en maakt een onderbroken wisbeurt af.
    Is er geen lege plaats meer, dan bewaart `write()` niets en blijft de oude data heel.
    **Gedrag:** niets verandert, de poort gebruikt de klasse nog niet.
@@ -247,6 +247,15 @@ ringbuffer in een eigen stuk flash (`poslog`). We doen dit in 7 kleine stappen.
    `untilStandstillAction()` las die pulsen wel, maar telde ze niet bij de positie.
    Nu wel. De log toont de positie bij het stoppen en bij stilstand.
    **Gedrag:** de positie na een stop klopt beter. De poort rijdt en stopt zoals voorheen.
+5. **Bewaren, nog niet gebruiken** (klaar): de poort bewaart haar positie bij de start
+   van een beweging, daarna elke 20 pulsen (± 4 cm), en bij stilstand. Per pulsen en
+   niet per seconde, want dan is de fout bij elke snelheid even klein. Na een
+   veiligheidsstop is het record "bewegend", want de poort kan nog uitlopen of
+   terugrijden. Tijdens teach en homing wordt niets bewaard: de positie is dan nog niet
+   gekend. Wissen gebeurt bij stilstand, na het bewaren. Bij het opstarten toont de log
+   hoeveel de bewaarde positie afwijkt van de echte.
+   **Gedrag:** de poort rijdt zoals voorheen, ook na het opstarten (homing). Enkel als er
+   gewist moet worden, reageert ze bij stilstand ± 40 ms later.
 
 - Stap 1 is geflasht en start op (2026-12-22): de opstartlog toont 8 MB en de
   partitie `poslog` van 1 MB, en de instellingen worden nog gelezen. Nog **niet**
@@ -265,8 +274,10 @@ ringbuffer in een eigen stuk flash (`poslog`). We doen dit in 7 kleine stappen.
   testen: stoppen op volle snelheid, open en dicht. Bij openen moet de positie bij
   stilstand gelijk of hoger zijn dan bij de stop, bij sluiten gelijk of lager.
   In de opname van 18-12 kwamen er na een trage stop geen pulsen meer bij.
-- Let op voor stap 5: stilstand is nu "10 ms geen puls". Bij traag uitrollen zit er
-  meer tijd tussen de pulsen, dus voor het bewaren en wissen is langer wachten nodig.
+- Stap 5 is getest op het board met een nagebootste poort (tijdelijke test, weer
+  verwijderd): 100 pulsen per seconde, met een herstart tijdens openen, tijdens sluiten
+  en bij stilstand. De bewaarde positie week 6, 7 en 0 pulsen af. Nog **niet** getest
+  met een echte poort of door de stroom echt uit te trekken.
 - Flashen **zonder** de hele chip te wissen, anders zijn de instellingen en teach weg.
 
 ## 11. Volgende stappen

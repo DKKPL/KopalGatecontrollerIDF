@@ -13,7 +13,7 @@ static const char* TAG = "poslog";
 static constexpr esp_partition_type_t kPartitionType = static_cast<esp_partition_type_t>(0x40);
 static constexpr const char* kPartitionName = "poslog";
 
-// Erased sectors kept ready. At one save per second this is more than 8 minutes of movement.
+// Erased sectors kept ready: at least 512 records. At one save per 20 pulses this is 10,000 pulses of movement.
 static constexpr uint32_t kSectorsAhead = 2;
 
 uint16_t PositionLog::calculateCrc(const Record& record)
