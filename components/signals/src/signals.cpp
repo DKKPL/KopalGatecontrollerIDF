@@ -92,19 +92,19 @@ struct InputEvents {
 static InputEvents inputEvents(Level level)
 {
     switch (level) {
-    case Level::OpenHeld:        return {Event::Open, Event::OpenReleased};
-    case Level::CloseHeld:       return {Event::Close, Event::None};
-    case Level::OscHeld:         return {Event::Osc, Event::None};
-    case Level::PedestrianHeld:  return {Event::Pedestrian, Event::PedestrianReleased};
-    case Level::AutoCloseSwitch: return {Event::AutoCloseSwitchChanged, Event::AutoCloseSwitchChanged};
-    case Level::Lso:             return {Event::LsoChanged, Event::LsoChanged};
-    case Level::Lsc:             return {Event::LscChanged, Event::LscChanged};
-    case Level::Photocell:       return {Event::PhotocellChanged, Event::PhotocellChanged};
-    case Level::SafetyEdge:      return {Event::SafetyEdgeChanged, Event::SafetyEdgeChanged};
-    case Level::TorqueLimit:     return {Event::TorqueLimitChanged, Event::TorqueLimitChanged};
-    case Level::LearnHeld:       return {Event::Learn, Event::None};
-    case Level::AuxIn:           return {Event::AuxInChanged, Event::AuxInChanged};
-    case Level::WifiSwitch:      return {Event::WifiSwitchChanged, Event::WifiSwitchChanged};
+    case Level::Open:        return {Event::Open, Event::OpenReleased};
+    case Level::Close:       return {Event::Close, Event::None};
+    case Level::Osc:         return {Event::Osc, Event::None};
+    case Level::Pedestrian:  return {Event::Pedestrian, Event::PedestrianReleased};
+    case Level::AutoClose:   return {Event::AutoCloseChanged, Event::AutoCloseChanged};
+    case Level::Lso:         return {Event::LsoChanged, Event::LsoChanged};
+    case Level::Lsc:         return {Event::LscChanged, Event::LscChanged};
+    case Level::Photocell:   return {Event::PhotocellChanged, Event::PhotocellChanged};
+    case Level::SafetyEdge:  return {Event::SafetyEdgeChanged, Event::SafetyEdgeChanged};
+    case Level::TorqueLimit: return {Event::TorqueLimitChanged, Event::TorqueLimitChanged};
+    case Level::Learn:       return {Event::Learn, Event::None};
+    case Level::AuxIn:       return {Event::AuxInChanged, Event::AuxInChanged};
+    case Level::Wifi:        return {Event::WifiChanged, Event::WifiChanged};
     }
     return {Event::None, Event::None};
 }

@@ -64,14 +64,14 @@ static Trigger triggers[] = {
     {pins::kPhotocell,   false, false, 5,  Level::Photocell},
     {pins::kSafetyEdge,  false, true,  5,  Level::SafetyEdge},
     {pins::kTorqueLimit, false, false, 5,  Level::TorqueLimit},
-    {pins::kOsc,         false, true,  40, Level::OscHeld},
-    {pins::kClose,       false, true,  40, Level::CloseHeld},
-    {pins::kOpen,        false, true,  40, Level::OpenHeld},
-    {pins::kPedestrian,  false, true,  40, Level::PedestrianHeld},
-    {pins::kAutoClose,   false, true,  40, Level::AutoCloseSwitch},
-    {pins::kReset,       false, true,  40, Level::LearnHeld},
+    {pins::kOsc,         false, true,  40, Level::Osc},
+    {pins::kClose,       false, true,  40, Level::Close},
+    {pins::kOpen,        false, true,  40, Level::Open},
+    {pins::kPedestrian,  false, true,  40, Level::Pedestrian},
+    {pins::kAutoClose,   false, true,  40, Level::AutoClose},
+    {pins::kReset,       false, true,  40, Level::Learn},
     {pins::kAuxIn,       false, true,  40, Level::AuxIn},
-    {pins::kWifi,        true,  true,  40, Level::WifiSwitch},
+    {pins::kWifi,        true,  true,  40, Level::Wifi},
 };
 
 static Events* gateEvents = nullptr;   // set by Io::begin()

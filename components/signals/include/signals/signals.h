@@ -19,7 +19,7 @@ enum class Event : uint8_t {
     Pedestrian,              ///< Pedestrian pressed: button or Modbus coil 4 (bPedestrianPressed / bLatchedPedestrianPressed)
     OpenReleased,            ///< Open released: the button and Modbus coil 1 are both off
     PedestrianReleased,      ///< Pedestrian released: the button and Modbus coil 4 are both off
-    AutoCloseSwitchChanged,  ///< auto-close switch or Modbus coil 9 turned on or off
+    AutoCloseChanged,        ///< auto-close switch or Modbus coil 9 turned on or off
     LsoChanged,              ///< limit switch open reached or left
     LscChanged,              ///< limit switch closed reached or left
     PhotocellChanged,        ///< photocell triggered or clear again
@@ -27,7 +27,7 @@ enum class Event : uint8_t {
     TorqueLimitChanged,      ///< driver torque alarm on or off
     Learn,                   ///< Learn (reset) button pressed
     AuxInChanged,            ///< aux input turned on or off
-    WifiSwitchChanged,       ///< Wi-Fi switch turned on or off
+    WifiChanged,             ///< Wi-Fi switch turned on or off
     Timer,                   ///< an EventTimer ran out; ask each timer isDue()
     Tick,                    ///< motion beat (every 10 ms while the motor runs)
     ApplySettings,           ///< web saved the settings: re-apply USE_MOTOR_DISABLE
@@ -38,19 +38,19 @@ enum class Event : uint8_t {
  * @brief How an input is now: on while any Source has it on (Events::setInput()). Anyone may read it.
  */
 enum class Level : uint8_t {
-    OpenHeld,         ///< Open held: button or Modbus coil 1
-    CloseHeld,        ///< Close held: button or Modbus coil 2
-    OscHeld,          ///< open-stop-close held: button or Modbus coil 3
-    PedestrianHeld,   ///< Pedestrian held: button or Modbus coil 4
-    AutoCloseSwitch,  ///< auto-close on: switch or Modbus coil 9
-    Lso,              ///< limit switch open reached
-    Lsc,              ///< limit switch closed reached
-    Photocell,        ///< photocell triggered
-    SafetyEdge,       ///< safety edge triggered
-    TorqueLimit,      ///< driver torque alarm on
-    LearnHeld,        ///< Learn (reset) button held
-    AuxIn,            ///< aux input on
-    WifiSwitch,       ///< Wi-Fi switch on
+    Open,        ///< Open input on (held): button or Modbus coil 1
+    Close,       ///< Close input on (held): button or Modbus coil 2
+    Osc,         ///< open-stop-close input on (held): button or Modbus coil 3
+    Pedestrian,  ///< Pedestrian input on (held): button or Modbus coil 4
+    AutoClose,   ///< auto-close on: switch or Modbus coil 9
+    Lso,         ///< limit switch open reached
+    Lsc,         ///< limit switch closed reached
+    Photocell,   ///< photocell triggered
+    SafetyEdge,  ///< safety edge triggered
+    TorqueLimit, ///< driver torque alarm on
+    Learn,       ///< Learn (reset) button held
+    AuxIn,       ///< aux input on
+    Wifi,        ///< Wi-Fi switch on
 };
 
 /**

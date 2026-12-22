@@ -210,7 +210,7 @@ void TeachSequence::checkResetButton()
 {
     GateController& g = gate;
 
-    if (g.events.getLevel(Level::LearnHeld)) {
+    if (g.events.getLevel(Level::Learn)) {
         g.store.clearTeach();
         g.teach.setPosA(0);
         g.teach.setPosO(0);

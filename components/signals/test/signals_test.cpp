@@ -19,13 +19,13 @@ static void testModbusPressIsSameAsPin()
     Events events;
     events.begin();
 
-    events.setInput(Level::OpenHeld, Source::Modbus, true);
-    assert(events.getLevel(Level::OpenHeld));
+    events.setInput(Level::Open, Source::Modbus, true);
+    assert(events.getLevel(Level::Open));
     assert(events.isSet(Event::Open));
 
     clearEvents(events);
-    events.setInput(Level::OpenHeld, Source::Modbus, false);
-    assert(!events.getLevel(Level::OpenHeld));
+    events.setInput(Level::Open, Source::Modbus, false);
+    assert(!events.getLevel(Level::Open));
     assert(events.isSet(Event::OpenReleased));
 }
 
@@ -35,17 +35,17 @@ static void testParallelContacts()
     Events events;
     events.begin();
 
-    events.setInput(Level::PedestrianHeld, Source::Modbus, true);
+    events.setInput(Level::Pedestrian, Source::Modbus, true);
     clearEvents(events);
 
-    events.setInput(Level::PedestrianHeld, Source::Io, true);   // second contact closes: no new press
+    events.setInput(Level::Pedestrian, Source::Io, true);   // second contact closes: no new press
     assert(!events.isSet(Event::Pedestrian));
-    events.setInput(Level::PedestrianHeld, Source::Io, false);  // and opens again: still held by Modbus
-    assert(events.getLevel(Level::PedestrianHeld));
+    events.setInput(Level::Pedestrian, Source::Io, false);  // and opens again: still held by Modbus
+    assert(events.getLevel(Level::Pedestrian));
     assert(!events.isSet(Event::PedestrianReleased));
 
-    events.setInput(Level::PedestrianHeld, Source::Modbus, false);   // last contact opens: released
-    assert(!events.getLevel(Level::PedestrianHeld));
+    events.setInput(Level::Pedestrian, Source::Modbus, false);   // last contact opens: released
+    assert(!events.getLevel(Level::Pedestrian));
     assert(events.isSet(Event::PedestrianReleased));
 }
 
@@ -55,11 +55,11 @@ static void testRepeatIsNoNewPress()
     Events events;
     events.begin();
 
-    events.setInput(Level::OpenHeld, Source::Modbus, true);
+    events.setInput(Level::Open, Source::Modbus, true);
     clearEvents(events);
-    events.setInput(Level::OpenHeld, Source::Modbus, true);
+    events.setInput(Level::Open, Source::Modbus, true);
     assert(!events.isSet(Event::Open));
-    assert(events.getLevel(Level::OpenHeld));
+    assert(events.getLevel(Level::Open));
 }
 
 // A switch input sets its Changed event both ways; a button without a release event sets nothing on release.
@@ -68,16 +68,16 @@ static void testSwitchAndButtonEvents()
     Events events;
     events.begin();
 
-    events.setInput(Level::AutoCloseSwitch, Source::Modbus, true);
-    assert(events.isSet(Event::AutoCloseSwitchChanged));
+    events.setInput(Level::AutoClose, Source::Modbus, true);
+    assert(events.isSet(Event::AutoCloseChanged));
     clearEvents(events);
-    events.setInput(Level::AutoCloseSwitch, Source::Modbus, false);
-    assert(events.isSet(Event::AutoCloseSwitchChanged));
+    events.setInput(Level::AutoClose, Source::Modbus, false);
+    assert(events.isSet(Event::AutoCloseChanged));
 
-    events.setInput(Level::CloseHeld, Source::Io, true);
+    events.setInput(Level::Close, Source::Io, true);
     assert(events.isSet(Event::Close));
     clearEvents(events);
-    events.setInput(Level::CloseHeld, Source::Io, false);
+    events.setInput(Level::Close, Source::Io, false);
     assert(events.get() == 0);
 }
 
@@ -98,10 +98,10 @@ static void testGetInputPerSource()
     Events events;
     events.begin();
 
-    events.setInput(Level::OpenHeld, Source::Modbus, true);
-    assert(!events.getInput(Level::OpenHeld, Source::Io));
-    assert(events.getInput(Level::OpenHeld, Source::Modbus));
-    assert(events.getLevel(Level::OpenHeld));
+    events.setInput(Level::Open, Source::Modbus, true);
+    assert(!events.getInput(Level::Open, Source::Io));
+    assert(events.getInput(Level::Open, Source::Modbus));
+    assert(events.getLevel(Level::Open));
 }
 
 int main()
