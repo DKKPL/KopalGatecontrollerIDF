@@ -256,6 +256,19 @@ ringbuffer in een eigen stuk flash (`poslog`). We doen dit in 7 kleine stappen.
    hoeveel de bewaarde positie afwijkt van de echte.
    **Gedrag:** de poort rijdt zoals voorheen, ook na het opstarten (homing). Enkel als er
    gewist moet worden, reageert ze bij stilstand ± 40 ms later.
+6. **Positie gebruiken na "gestopt"** (klaar): stond de poort stil tussen de twee
+   eindeschakelaars, dan vertrekt ze bij het opstarten van de bewaarde positie en sluit
+   ze gewoon, zonder homing. In alle andere gevallen blijft het zoals voorheen:
+   - een eindeschakelaar is actief: die positie geldt.
+   - geen record, of het laatste is "bewegend": traag sluiten (homing).
+   - het record zegt "volledig open" of "volledig dicht", maar die eindeschakelaar is
+     niet actief: de poort is verplaatst zonder stroom, dus homing.
+   De log toont nu ook de positie waarop de sluitschakelaar bereikt wordt. Hoe dichter
+   bij 0, hoe beter de positie klopte.
+   **Gedrag:** na een stroomonderbreking bij stilstand sluit de poort op normale snelheid
+   en met de normale veiligheden: een fotocel laat ze nu terug openen (volgens de
+   instelling), terwijl homing wachtte. Is de poort met de hand verplaatst van en naar een
+   plaats tussen de eindeschakelaars, dan merkt de controller dat niet.
 
 - Stap 1 is geflasht en start op (2026-12-22): de opstartlog toont 8 MB en de
   partitie `poslog` van 1 MB, en de instellingen worden nog gelezen. Nog **niet**
@@ -278,6 +291,9 @@ ringbuffer in een eigen stuk flash (`poslog`). We doen dit in 7 kleine stappen.
   verwijderd): 100 pulsen per seconde, met een herstart tijdens openen, tijdens sluiten
   en bij stilstand. De bewaarde positie week 6, 7 en 0 pulsen af. Nog **niet** getest
   met een echte poort of door de stroom echt uit te trekken.
+- Stap 6 is getest op het board met de nagebootste poort: 5 keer opstarten, waarvan 1 keer
+  met een bruikbare positie (353 bewaard, sluitschakelaar bereikt op 0) en 4 keer homing
+  zoals het hoort. Nog **niet** getest met een echte poort.
 - Flashen **zonder** de hele chip te wissen, anders zijn de instellingen en teach weg.
 
 ## 11. Volgende stappen

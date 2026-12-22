@@ -895,6 +895,9 @@ bool GateController::isLscActivated()
 {
     const bool activated = events.getLevel(Level::Lsc);
     if (activated) {
+        if (!lscActivated) {
+            ESP_LOGI(TAG, "Closed limit reached at position %lld", static_cast<long long>(motion.getPosition()));
+        }
         lscActivatedLatched = true;
         motion.setPosition(0);
     }

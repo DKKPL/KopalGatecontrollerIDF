@@ -21,13 +21,18 @@ public:
      */
     void run();
     /**
-     * @brief After power-up: use the limit switches to know where the gate is,
+     * @brief After power-up: use the limit switches or the saved position to know where the gate is,
      *        or close carefully until the close limit is reached (was ReestablishGatePosition).
      */
     void reestablishGatePosition();
 
     /**
-     * @brief Log how far the saved position is from the real one. It is not used for anything else yet.
+     * @brief Whether the gate can start from the saved position after power-up, without homing.
+     */
+    bool isSavedPositionUsable() const;
+
+    /**
+     * @brief Log how far the saved position is from the real one.
      */
     void logSavedPosition(int64_t realPosition) const;
     /**

@@ -145,6 +145,11 @@ void TeachSequence::reestablishGatePosition()
         ESP_LOGI(TAG, "Gate detected at close limit. Setting counterTotal = 0.");
         g.goTo(MainLoopStep::ClosingNormalStop, "Position close after power-up");
         g.closeAfterTeach = true;
+    } else if (isSavedPositionUsable()) {
+        g.motion.setPosition(g.positionLog.getPosition());
+        ESP_LOGI(TAG, "Using the saved position %lld.", static_cast<long long>(g.positionLog.getPosition()));
+        g.closeAfterTeach = true;
+        g.goTo(MainLoopStep::Closing, "Closing after power-up");
     } else {
         // Unknown position: close to LSC with all safeties active (blocks until there).
         ESP_LOGI(TAG, "Gate position unknown. Closing to LSC for safe re-homing.");
@@ -170,6 +175,15 @@ void TeachSequence::reestablishGatePosition()
         g.closeAfterTeach = true;
         g.goTo(MainLoopStep::ClosingNormalStop, "Homing complete, at close limit");
     }
+}
+
+// Only when the gate stood still between the limits. At a limit its switch would be active;
+// when it is not, the gate was moved without power.
+bool TeachSequence::isSavedPositionUsable() const
+{
+    const PositionLog& log = gate.positionLog;
+    return log.hasRecord() && !log.getMoving() &&
+           log.getPosition() > 0 && log.getPosition() < gate.teach.getPosO();
 }
 
 void TeachSequence::logSavedPosition(int64_t realPosition) const
