@@ -8,7 +8,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#include "app_controller/gate_commands.h"
 #include "app_controller/gate_outputs.h"
 #include "app_controller/gate_types.h"
 #include "app_controller/teach.h"
@@ -179,6 +178,10 @@ private:
      */
     bool autoCloseDue() const;
     /**
+     * @brief What auto-close may do now: the one place for the auto-close and Pedestrian rules.
+     */
+    AutoCloseMove autoCloseMove() const;
+    /**
      * @brief Button presses while stopped (priority: Open, Close, OSC, Pedestrian). OSC goes the other way.
      */
     void handleStopPresses(bool opening);
@@ -258,6 +261,10 @@ private:
      */
     bool allSafetiesOkAgain();
     /**
+     * @brief Drop Close, OSC and Pedestrian presses while Open is held (Open wins).
+     */
+    void dropPressesWhileOpenHeld();
+    /**
      * @brief Re-apply the motor-disable setting when the web page saved the settings (was PollRemoteCommands).
      */
     void applySettingsIfAsked();
@@ -303,7 +310,6 @@ private:
     // Parts
     SafetyMonitor safety;
     SafetyActions safetyActions;
-    GateCommands commands;
     GateOutputs outputs;
     Motion motion;           ///< position, speed zones, ramp and trace of the motor
     TeachSequence teachSeq;

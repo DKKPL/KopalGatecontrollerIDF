@@ -27,7 +27,7 @@ GateController::GateController(Io& io, Events& events, Motor& motor, Counter& co
                                const PublicSettings& pub, AdvancedSettings& adv,
                                TeachSettings& teach, ConfigStorage& store, PositionLog& positionLog)
     : io(io), events(events), motor(motor), pub(pub), adv(adv), teach(teach), store(store), positionLog(positionLog),
-      safety(events, adv), safetyActions(motor, io, safety, adv), commands(events), outputs(io, adv),
+      safety(events, adv), safetyActions(motor, io, safety, adv), outputs(io, adv),
       motion(motor, counter, io, adv, events), teachSeq(*this), lockTimer(events), lightTimer(events), maxRunTimer(events),
       simOpenTimer(events), autoCloseTimer(events), untilStandstillTimer(events, Event::Tick), startTimer(events)
 {
@@ -103,7 +103,7 @@ void GateController::publishStatus()
     s.locked = outputs.isLocked();
     s.flash = outputs.isFlashOn();
     s.passageLight = outputs.isPassageLightOn();
-    s.autoClose = commands.autoClose;
+    s.autoClose = events.getLevel(Level::AutoCloseSwitch);
     s.pedestrianMode = pedestrianMode;
     s.completeOpen = completeOpen;
     s.completeClose = completeClose;
@@ -161,7 +161,7 @@ void GateController::normalOperation()
     // Main operation loop: read inputs, update state, dispatch the state handler, sleep until an event.
     while (!restartRequested) {
         // Inputs: button levels; presses stay set as events until a state clears them
-        commands.update();
+        dropPressesWhileOpenHeld();
         applySettingsIfAsked();   // was PollRemoteCommands(); ProcessModbusCli/DrainMbLog -> Modbus task
         events.clearMask(kWakeOnly);   // these only wake the gate; but are not handles really
 
@@ -456,7 +456,7 @@ void GateController::standstillAction()
     updateLockAndLight();
 
     // While auto-close is on and SF_C is triggered, the lock and light wait; they count again from when it clears.
-    const bool holdIdle = commands.autoClose && !safety.closeOk();
+    const bool holdIdle = events.getLevel(Level::AutoCloseSwitch) && !safety.closeOk();
     if (holdIdle) {
         lockTimer.stop();
         lightTimer.stop();
@@ -476,7 +476,7 @@ void GateController::standstillAction()
 bool GateController::autoCloseDue() const
 {
     // Auto-close is switched off
-    if (!commands.autoClose) {
+    if (!events.getLevel(Level::AutoCloseSwitch)) {
         return false;
     }
     // The gate may not close (photocell)
@@ -493,6 +493,38 @@ bool GateController::autoCloseDue() const
     }
     // The auto-close time ran out
     return autoCloseTimer.isDue();
+}
+
+// What auto-close may do now, apart from the delay.
+AutoCloseMove GateController::autoCloseMove() const
+{
+    // Auto-close is switched off
+    if (!events.getLevel(Level::AutoCloseSwitch)) {
+        return AutoCloseMove::None;
+    }
+    // Only after a normal stop, not while moving or in a safety state
+    if (step != MainLoopStep::OpeningNormalStop && step != MainLoopStep::ClosingNormalStop) {
+        return AutoCloseMove::None;
+    }
+    // The gate may not close (photocell)
+    if (!safety.closeOk()) {
+        return AutoCloseMove::None;
+    }
+    // Open is held or pressed
+    if (events.getLevel(Level::OpenHeld) || events.isSet(Event::Open)) {
+        return AutoCloseMove::None;
+    }
+    // Pedestrian is held: only from fully open down to the pedestrian position, else stay
+    if (events.getLevel(Level::PedestrianHeld)) {
+        const bool openAbovePedestrian = step == MainLoopStep::OpeningNormalStop && lsoActivated &&
+                                         checkPedestrianDirection() == 1;
+        return openAbovePedestrian ? AutoCloseMove::ToPedestrian : AutoCloseMove::None;
+    }
+    // Close fully from fully open (LSO) or from the pedestrian position, not from a stop halfway
+    if (lsoActivated || checkPedestrianDirection() == 0) {
+        return AutoCloseMove::Full;
+    }
+    return AutoCloseMove::None;
 }
 
 // Button presses while stopped (priority: Open, Close, OSC, Pedestrian). OSC goes the other way.
@@ -560,7 +592,7 @@ void GateController::runClosingNormalStop()
     // so make one press, once, after teach or power-up. Then the gate opens to the pedestrian position.
     // This must be in run, not in enter: at power-up enter runs while teach is still busy, and
     // normalOperation() clears all events after that, so the press would be lost.
-    if (closeAfterTeach && events.getLevel(Level::PedestrianHeld) && !commands.autoClose) {
+    if (closeAfterTeach && events.getLevel(Level::PedestrianHeld) && !events.getLevel(Level::AutoCloseSwitch)) {
         events.set(Event::Pedestrian);
     }
     closeAfterTeach = false;
@@ -991,13 +1023,23 @@ bool GateController::ensureSafetyAndResume(Direction direction)
     return false;
 }
 
+// While Open is held, a new Close, OSC or Pedestrian press does not count (Open wins).
+void GateController::dropPressesWhileOpenHeld()
+{
+    if (events.getLevel(Level::OpenHeld)) {
+        events.clear(Event::Close);
+        events.clear(Event::Osc);
+        events.clear(Event::Pedestrian);
+    }
+}
+
 // Start the safety wait: from now on only presses made during the wait count.
 void GateController::startSafetyWait()
 {
     waitingForSafeties = true;
     // Pedestrian is kept: Closing sets it itself when the photocell trips in the pedestrian zone (back to that position after the wait)
     events.clearMask(kStatePresses & ~Events::bit(Event::Pedestrian));
-    commands.update();
+    dropPressesWhileOpenHeld();
 }
 
 bool GateController::allSafetiesOkAgain()
@@ -1017,7 +1059,7 @@ void GateController::updateAutoCloseTimer()
         (step == MainLoopStep::ClosingNormalStop || checkPedestrianDirection() == 0);
     const bool blocked = !safety.closeOk() || events.getLevel(Level::OpenHeld) ||
         events.isSet(Event::Open) || pedestrianBlocked;
-    if (!commands.autoClose || blocked) {
+    if (!events.getLevel(Level::AutoCloseSwitch) || blocked) {
         autoCloseTimer.stop();   // counts again from the start once it is free
     } else if (!autoCloseTimer.isRunning() && !autoCloseTimer.isDue()) {
         autoCloseTimer.start(static_cast<uint32_t>(pub.getAutoCloseDelay()) * 1000);
