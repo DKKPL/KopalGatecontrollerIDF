@@ -1,9 +1,10 @@
-// Host test for PositionLog: find the newest record again after a restart.
+// Host test for PositionLog: find the newest record again after a restart, also after power cuts.
 // Build and run from KopalGatecontrollerIDF:
 //   c++ -std=gnu++20 -Wall -Wextra -I components/config/include -I components/config/test/stubs \
 //       components/config/test/position_log_test.cpp components/config/src/position_log.cpp -o /tmp/position_log_test && /tmp/position_log_test
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 
@@ -20,11 +21,6 @@ static void eraseFlash()
     std::memset(flash, 0xff, sizeof(flash));
 }
 
-static void eraseSector(uint32_t sector)
-{
-    std::memset(flash + sector * 4096, 0xff, 4096);
-}
-
 // Start with an empty log and write count records; record n has position n * 10.
 static void writeRecords(uint32_t count)
 {
@@ -33,6 +29,9 @@ static void writeRecords(uint32_t count)
     assert(log.begin());
     for (uint32_t n = 1; n <= count; n++) {
         assert(log.write(n * 10, n % 2 == 0));
+        if (n % 100 == 0) {
+            assert(log.eraseAhead());   // the gate stands still now and then
+        }
     }
 }
 
@@ -84,46 +83,80 @@ static void testContinueAfterRestart()
     expectNewest(257);
 }
 
-// The ring went round: new records at the start, an erased gap, older records behind it.
-static void testWrappedRound()
+// Go round several times. The sectors must wear evenly.
+static void testGoesRound()
 {
-    for (const uint32_t newSectors : {1u, 100u, 254u}) {
-        writeRecords(kRecords);
-        static uint8_t old[kFlashSize];
-        std::memcpy(old, flash, sizeof(flash));
-
-        // Lap 2: put the same records at the start again, with higher numbers, in a log that starts at kRecords
-        eraseFlash();
-        std::memcpy(flash + kFlashSize - kRecordSize, old + kFlashSize - kRecordSize, kRecordSize);
-        for (uint32_t i = 0; i < newSectors * kPerSector - 10; i++) {
-            struct { int64_t position; uint32_t sequence; uint16_t moving; uint16_t crc; } r;
-            r.sequence = kRecords + 1 + i;
-            r.position = static_cast<int64_t>(r.sequence) * 10;
-            r.moving = r.sequence % 2 == 0;
-            r.crc = esp_crc16_le(0, reinterpret_cast<const uint8_t*>(&r), 14);
-            std::memcpy(flash + i * kRecordSize, &r, kRecordSize);
-        }
-        const uint32_t behindGap = (newSectors + 1) * 4096;
-        std::memcpy(flash + behindGap, old + behindGap, kFlashSize - behindGap);
-        expectNewest(kRecords + newSectors * kPerSector - 10);
+    std::memset(eraseCount, 0, sizeof(eraseCount));
+    writeRecords(3 * kRecords + 1000);
+    expectNewest(3 * kRecords + 1000);
+    for (const uint32_t count : eraseCount) {
+        assert(count == 2 || count == 3);
     }
 }
 
-// The newest record is the last one of the partition and the gap is at the start.
-static void testGapAtStart()
+// Without standing still there is no erase: writing stops at the old data and does not damage it.
+static void testNoErasedSpaceLeft()
 {
     writeRecords(kRecords);
-    eraseSector(0);
-    eraseSector(1);
-    expectNewest(kRecords);
+    PositionLog log;
+    assert(log.begin());
+    uint32_t written = 0;
+    while (written < kRecords && log.write((kRecords + written + 1) * 10, (written + 1) % 2 == 0)) {
+        written++;
+    }
+    assert(written == 2 * kPerSector);
+    expectNewest(kRecords + written);
+
+    PositionLog again;   // standing still makes room again
+    assert(again.begin());
+    assert(again.write(1, false));
 }
 
-// Power cut while writing: the damaged record is skipped.
+// Drive, stop and cut the power at random moments, also in the middle of a write or an erase.
+static void testRandomPowerCuts()
+{
+    std::srand(1);
+    eraseFlash();
+    uint32_t saved = 0;      // highest record that was completely written
+    int cuts = 0;
+    while (saved < 3 * kRecords) {
+        PositionLog log;
+        bytesUntilPowerCut = std::rand() % 40000;
+        assert(log.begin());
+        // A record that was being written at the cut may just have been completed.
+        const uint32_t found = log.hasRecord() ? log.getPosition() / 10 : 0;
+        assert(found == saved || found == saved + 1);
+        saved = found;
+        while (bytesUntilPowerCut > 0) {
+            for (int i = 0; i < 90 && bytesUntilPowerCut > 0; i++) {
+                assert(log.write((saved + 1) * 10, (saved + 1) % 2 == 0));
+                if (bytesUntilPowerCut > 0) {
+                    saved++;
+                }
+            }
+            if (bytesUntilPowerCut > 0) {
+                assert(log.eraseAhead());
+            }
+        }
+        cuts++;
+    }
+    bytesUntilPowerCut = -1;
+    std::printf("  %d power cuts in %u records\n", cuts, saved);
+}
+
+// Power cut while writing: the damaged record is skipped, and the next one goes behind it.
 static void testDamagedNewest()
 {
-    writeRecords(300);
-    flash[299 * kRecordSize] ^= 0x01;
-    expectNewest(299);
+    for (const uint32_t count : {300u, 257u, 256u}) {   // in the middle, first and last of a sector
+        writeRecords(count);
+        flash[(count - 1) * kRecordSize] ^= 0x01;
+        expectNewest(count - 1);
+
+        PositionLog log;
+        assert(log.begin());
+        assert(log.write(count * 10, count % 2 == 0));
+        expectNewest(count);
+    }
 }
 
 // The first record of a sector is damaged, with good records behind it.
@@ -138,13 +171,13 @@ static void testDamagedFirstOfSector()
     expectNewest(20);
 }
 
-// The search only reads the start of each sector and two whole sectors.
+// The search does not read the whole log of 1 MB.
 static void testReadsLittle()
 {
     writeRecords(30000);
     bytesRead = 0;
     expectNewest(30000);
-    assert(bytesRead == kSectors * kRecordSize + 2 * 4096);
+    assert(bytesRead < 25000);
 }
 
 int main()
@@ -153,8 +186,9 @@ int main()
     testSameBytesAsBoard();
     testNewestAtEverySpot();
     testContinueAfterRestart();
-    testWrappedRound();
-    testGapAtStart();
+    testGoesRound();
+    testNoErasedSpaceLeft();
+    testRandomPowerCuts();
     testDamagedNewest();
     testDamagedFirstOfSector();
     testReadsLittle();

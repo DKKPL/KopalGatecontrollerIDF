@@ -7,12 +7,12 @@
 
 /**
  * @brief Keeps the gate position in the poslog flash partition, to know it after a power cut.
- *        Records are written one after another; the one with the highest sequence number is the newest.
+ *        A ring of records: the one with the highest sequence number is the newest.
  */
 class PositionLog {
 public:
     /**
-     * @brief Find the partition and the newest record; call once at startup.
+     * @brief Find the partition and the newest record; call once at startup, with the gate standing still.
      * @return false when the partition is missing or unreadable
      */
     bool begin();
@@ -22,6 +22,12 @@ public:
      * @param moving true while the motor runs, false when the gate stands still
      */
     bool write(int64_t position, bool moving);
+
+    /**
+     * @brief Erase the next sectors when needed. Only call while the gate stands still:
+     *        an erase stops the whole firmware for a moment.
+     */
+    bool eraseAhead();
 
     /**
      * @brief Whether there is a saved position.
@@ -54,6 +60,11 @@ private:
     static uint16_t calculateCrc(const Record& record);
 
     /**
+     * @brief Whether these records are erased flash (all 0xFF).
+     */
+    static bool isEmpty(const Record* records, uint32_t count);
+
+    /**
      * @brief Whether a record is valid and has a higher sequence number than current.
      */
     static bool isNewer(const Record& record, const Record& current);
@@ -64,6 +75,8 @@ private:
     bool read(uint32_t index, Record* records, uint32_t count);
 
     const esp_partition_t* partition = nullptr;
+    uint32_t recordsPerSector = 0;
+    uint32_t sectorCount = 0;
     Record newest = {};       ///< sequence 0 = no record yet
     uint32_t nextIndex = 0;   ///< where the next record goes, counted in records
 };
